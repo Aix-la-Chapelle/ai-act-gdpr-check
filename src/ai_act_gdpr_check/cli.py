@@ -1,4 +1,4 @@
-"""Command line: aicheck fetch | parse."""
+"""Command line: aicheck fetch | parse | index | search | eval | ask."""
 
 from __future__ import annotations
 
@@ -6,11 +6,47 @@ import argparse
 import json
 import os
 import sys
+import time
+from dataclasses import replace
+from datetime import datetime
 from pathlib import Path
 
+from .config import Settings, load_dotenv
 from .fetch import FetchError, fetch, manual_instructions, record
 from .parse import ParseError, parse
 from .sources import SOURCES
+
+QUESTIONS = Path(__file__).resolve().parents[2] / "eval" / "retrieval_questions.json"
+
+
+def make_embedder(key: str):
+    """Replaced in tests; loads a Hugging Face model otherwise."""
+    from .embed import FastEmbedder
+
+    return FastEmbedder(key)
+
+
+def make_reranker(key: str):
+    """Replaced in tests; loads a Hugging Face model otherwise."""
+    from .rerank import CrossEncoderReranker
+
+    return CrossEncoderReranker(key)
+
+
+def open_store(settings: Settings, key: str):
+    from .store import Store, connect
+
+    return Store(connect(settings.qdrant_url), make_embedder(key))
+
+
+def retriever(store, strategy: str, reranker_key: str, cache: dict | None = None):
+    from .retrieve import Retriever
+
+    rr = None
+    if strategy.endswith("+rerank"):
+        cache = {} if cache is None else cache
+        rr = cache.get(reranker_key) or cache.setdefault(reranker_key, make_reranker(reranker_key))
+    return Retriever(store, strategy, rr)
 
 
 def data_dir() -> Path:
@@ -68,15 +104,134 @@ def cmd_parse(keys: list[str]) -> int:
     return status
 
 
+def cmd_index(settings: Settings, keys: list[str]) -> int:
+    from .store import load_chunks
+
+    chunks = load_chunks(settings.data_dir)
+    for key in keys:
+        t0 = time.perf_counter()
+        store = open_store(settings, key)
+        loaded = time.perf_counter() - t0
+        n = store.index(chunks)
+        print(f"{key}: {n} chunks indexed in {time.perf_counter() - t0 - loaded:.0f} s "
+              f"(model load {loaded:.0f} s) -> collection {store.collection}")
+    return 0
+
+
+def cmd_search(settings: Settings, key: str, strategy: str, question: str, k: int) -> int:
+    r = retriever(open_store(settings, key), strategy, settings.reranker)
+    for rank, h in enumerate(r.search(question, k), start=1):
+        print(f"{rank}. {h.score:.3f}  {h.chunk['citation']}: {h.chunk['title']}")
+        print(f"   {h.chunk['text'][:200]!r}")
+    return 0
+
+
+def cmd_eval(settings: Settings, keys: list[str], strategies: list[str], k: int, reindex: bool) -> int:
+    from .evaluate import evaluate, load_questions
+    from .store import load_chunks
+
+    questions = load_questions(QUESTIONS)
+    out = Path("out") / "eval"
+    out.mkdir(parents=True, exist_ok=True)
+    stamp = datetime.now().strftime("%Y-%m-%d_%H%M")
+    depth = 20
+    print(f"{len(questions)} questions, k={k}, candidates={depth}, reranker={settings.reranker}")
+    print(f"{'embedder':10} {'strategy':14} {'hit@1':>6} {'hit@' + str(k):>6} {'hit@' + str(depth):>7} "
+          f"{'MRR':>6} {'s/query':>8} {'index s':>8}")
+    rerankers: dict = {}
+    for key in keys:
+        store = open_store(settings, key)
+        index_s = None
+        if reindex or not store.exists():
+            t0 = time.perf_counter()
+            store.index(load_chunks(settings.data_dir))
+            index_s = time.perf_counter() - t0
+        for strategy in strategies:
+            r = retriever(store, strategy, settings.reranker, rerankers)
+            rep = evaluate(r, questions, k, depth)
+            s = rep.summary()
+            print(f"{key:10} {strategy:14} {s['hit@1']:>6.2f} {s[f'hit@{k}']:>6.2f} {s[f'hit@{depth}']:>7.2f} "
+                  f"{s['mrr']:>6.2f} {s['mean_query_seconds']:>8.3f} {'-' if index_s is None else round(index_s):>8}")
+            for row in rep.rows:
+                if not row["rank"] or row["rank"] > k:
+                    print(f"   miss {row['id']}: expected {row['expected']}, got {row['returned'][:2]}")
+            (out / f"{stamp}_{key}_{strategy}.json").write_text(json.dumps(
+                {"embedder": key, "strategy": r.name, "summary": s, "index_seconds": index_s,
+                 "rows": rep.rows}, indent=2))
+            index_s = None
+    print(f"details: {out}/")
+    return 0
+
+
+def cmd_ask(settings: Settings, key: str, strategy: str, question: str, k: int) -> int:
+    from .answer import ask
+
+    t0 = time.perf_counter()
+    hits = retriever(open_store(settings, key), strategy, settings.reranker).search(question, k)
+    retrieval_s = time.perf_counter() - t0
+    print(f"Retrieved {len(hits)} sources in {retrieval_s:.1f} s; asking {settings.ollama_model} "
+          f"(on a laptop CPU this can take a minute or two)...\n")
+    ans = ask(question, hits, settings.ollama_url, settings.ollama_model)
+    print(ans.text + "\n")
+    if ans.refused:
+        print("Refused: the sources do not answer the question.")
+    elif not ans.verified:
+        print(f"WARNING: unverified answer (cited {ans.cited or 'nothing'}, "
+              f"invalid {ans.invalid or 'none'}). Do not rely on it.")
+    print("Sources:")
+    for i, h in enumerate(hits, start=1):
+        mark = "*" if i in ans.cited else " "
+        print(f" {mark}[{i}] {h.chunk['citation']}: {h.chunk['title']} ({h.score:.3f})")
+    print(f"\nDraft for human review, not legal advice. Timing: {ans.stats}")
+    return 0 if ans.verified else 2
+
+
 def main(argv: list[str] | None = None) -> int:
+    load_dotenv()
     ap = argparse.ArgumentParser(prog="aicheck", description=__doc__)
     sub = ap.add_subparsers(dest="cmd", required=True)
     for name in ("fetch", "parse"):
         p = sub.add_parser(name)
         p.add_argument("--law", choices=[*SOURCES, "all"], default="all")
+    p = sub.add_parser("index", help="embed all chunks into Qdrant")
+    p.add_argument("--embedder", help="model key, or several separated by commas")
+    for name, helptext in (("search", "show the best chunks for a question"),
+                           ("ask", "answer a question from the sources, with citations")):
+        p = sub.add_parser(name, help=helptext)
+        p.add_argument("question")
+        p.add_argument("--embedder")
+        p.add_argument("--strategy", help="dense, bm25, hybrid or hybrid+rerank")
+        p.add_argument("--reranker")
+        p.add_argument("-k", type=int)
+    p = sub.add_parser("eval", help="measure retrieval on eval/retrieval_questions.json")
+    p.add_argument("--embedder", help="model key, or several separated by commas")
+    p.add_argument("--strategy", help="one or several of dense,bm25,hybrid,hybrid+rerank")
+    p.add_argument("--reranker")
+    p.add_argument("-k", type=int)
+    p.add_argument("--reindex", action="store_true")
     args = ap.parse_args(argv)
-    keys = list(SOURCES) if args.law == "all" else [args.law]
-    return cmd_fetch(keys) if args.cmd == "fetch" else cmd_parse(keys)
+
+    if args.cmd in ("fetch", "parse"):
+        keys = list(SOURCES) if args.law == "all" else [args.law]
+        return cmd_fetch(keys) if args.cmd == "fetch" else cmd_parse(keys)
+
+    try:
+        settings = Settings.from_env()
+        if getattr(args, "reranker", None):
+            settings = replace(settings, reranker=args.reranker)
+        embedders = (args.embedder or settings.embedder).split(",")
+        k = getattr(args, "k", None) or settings.top_k
+        if args.cmd == "index":
+            return cmd_index(settings, embedders)
+        if args.cmd == "search":
+            return cmd_search(settings, embedders[0], args.strategy or settings.strategy, args.question, k)
+        if args.cmd == "eval":
+            strategies = (args.strategy or "dense,bm25,hybrid,hybrid+rerank").split(",")
+            return cmd_eval(settings, embedders, strategies, k, args.reindex)
+        return cmd_ask(settings, embedders[0], args.strategy or settings.strategy, args.question, k)
+    except (FileNotFoundError, LookupError, ValueError) as exc:
+        print(f"error: {exc}", file=sys.stderr)
+        return 1
 
 
 if __name__ == "__main__":

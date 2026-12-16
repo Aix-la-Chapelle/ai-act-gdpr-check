@@ -1,0 +1,25 @@
+{
+  "description": "Questions as a business user would ask them, with the chunk(s) a correct retrieval must return. An expected id also matches its split parts (ai_act:art5:p1 matches ai_act:art5:p1:3). Each expected chunk was checked against the parsed texts of 16 December 2026.",
+  "questions": [
+    {"id": "q01", "question": "Can an employer use AI to read the emotions of employees at work?", "expected": ["ai_act:art5:p1"]},
+    {"id": "q02", "question": "Is software that ranks job applicants and filters CVs considered high-risk?", "expected": ["ai_act:annexIII:p4", "ai_act:art6:p2"]},
+    {"id": "q03", "question": "Does a customer service chatbot have to tell people that they are talking to a machine?", "expected": ["ai_act:art50:p1"]},
+    {"id": "q04", "question": "From which date do the AI rules apply?", "expected": ["ai_act:art113"]},
+    {"id": "q05", "question": "How high can the fine be for using a banned AI practice?", "expected": ["ai_act:art99:p3"]},
+    {"id": "q06", "question": "What does a company have to do when it uses a high-risk AI system bought from a vendor?", "expected": ["ai_act:art26"]},
+    {"id": "q07", "question": "Is an AI that decides whether a person gets a loan high-risk?", "expected": ["ai_act:annexIII:p5"]},
+    {"id": "q08", "question": "What counts as an AI system under the regulation?", "expected": ["ai_act:art3"]},
+    {"id": "q09", "question": "Do we need to train our staff before they work with AI tools?", "expected": ["ai_act:art4"]},
+    {"id": "q10", "question": "What must companies that offer large general-purpose models do?", "expected": ["ai_act:art53"]},
+    {"id": "q11", "question": "What requirements apply to the training data of a high-risk system?", "expected": ["ai_act:art10"]},
+    {"id": "q12", "question": "Are health data and religious beliefs specially protected?", "expected": ["gdpr:art9:p1"]},
+    {"id": "q13", "question": "May a computer alone decide to reject a person without any human involved?", "expected": ["gdpr:art22:p1"]},
+    {"id": "q14", "question": "When is a data protection impact assessment required?", "expected": ["gdpr:art35:p1", "gdpr:art35:p3"]},
+    {"id": "q15", "question": "On what legal basis may personal data be processed?", "expected": ["gdpr:art6:p1"]},
+    {"id": "q16", "question": "How quickly must a data breach be reported to the authority?", "expected": ["gdpr:art33:p1"]},
+    {"id": "q17", "question": "What must we tell people when we collect their data directly from them?", "expected": ["gdpr:art13"]},
+    {"id": "q18", "question": "Can a customer ask us to delete all data we hold about them?", "expected": ["gdpr:art17"]},
+    {"id": "q19", "question": "Is real-time face recognition in public places by the police allowed?", "expected": ["ai_act:art5:p1", "ai_act:art5:p2"]},
+    {"id": "q20", "question": "Is an AI that grades student exams high-risk?", "expected": ["ai_act:annexIII:p3"]}
+  ]
+}

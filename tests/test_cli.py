@@ -38,3 +38,33 @@ def test_count_mismatch_fails(tmp_path, monkeypatch, capsys):
     (raw / "gdpr.txt").write_text((FIX / "copied_text.txt").read_text(encoding="utf-8"), encoding="utf-8")
     assert cli.main(["parse", "--law", "gdpr"]) == 1
     assert "CHECK FAILED: expected 99 articles, found 2" in capsys.readouterr().err
+
+
+def test_eval_command_with_a_fake_model(tmp_path, monkeypatch, capsys):
+    import json as _json
+
+    from fakes import CHUNKS, FakeEmbedder, FakeReranker
+
+    monkeypatch.chdir(tmp_path)
+    monkeypatch.setenv("AICHECK_DATA_DIR", str(tmp_path / "data"))
+    monkeypatch.setenv("QDRANT_URL", ":memory:")
+    monkeypatch.setattr(cli, "make_embedder", lambda key: FakeEmbedder())
+    monkeypatch.setattr(cli, "make_reranker", lambda key: FakeReranker())
+    (tmp_path / "data" / "processed").mkdir(parents=True)
+    (tmp_path / "data" / "processed" / "x.jsonl").write_text("\n".join(_json.dumps(c) for c in CHUNKS))
+    q = tmp_path / "q.json"
+    q.write_text(_json.dumps({"questions": [
+        {"id": "q1", "question": "erasure of my personal data", "expected": ["gdpr:art17"]}]}))
+    monkeypatch.setattr(cli, "QUESTIONS", q)
+    assert cli.main(["eval", "--embedder", "fake", "-k", "2"]) == 0
+    out = capsys.readouterr().out
+    for strategy in ("dense", "bm25", "hybrid", "hybrid+rerank"):
+        assert f"fake       {strategy}" in out
+    assert len(list((tmp_path / "out" / "eval").glob("*_fake_*.json"))) == 4
+
+
+def test_remote_plain_http_ollama_is_refused(tmp_path, monkeypatch, capsys):
+    monkeypatch.chdir(tmp_path)
+    monkeypatch.setenv("OLLAMA_URL", "http://10.0.0.5:11434")
+    assert cli.main(["ask", "anything"]) == 1
+    assert "OLLAMA_URL must be" in capsys.readouterr().err

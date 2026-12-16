@@ -4,7 +4,7 @@ An agentic RAG assistant that checks a proposed AI use case against the **EU AI 
 
 > **Not legal advice.** The output is a draft for a reviewer (for example legal, data protection or IT security). Only the texts published in the Official Journal of the European Union are authentic.
 
-**Status: version 0.1, work in progress.** What works today: getting both regulations from EUR-Lex and splitting them into citable chunks, checked against the real texts, with tests. Retrieval, the agent and the API follow (see [Roadmap](#roadmap)).
+**Status: version 0.2, work in progress.** What works today: getting both regulations from EUR-Lex and splitting them into citable chunks (checked against the real texts), local vector search with open embedding models, a measured retrieval test, and a first Q&A that answers only from the retrieved sources. The agent and the API follow (see [Roadmap](#roadmap)).
 
 ## Why
 
@@ -27,6 +27,7 @@ A plain Q&A mode answers questions about both texts, always with citations.
 | Part | Choice | Why |
 |---|---|---|
 | Legal texts | EUR-Lex HTML, split per article paragraph and annex point | Every chunk is a precise citation, e.g. `EU AI Act (Regulation (EU) 2024/1689), Article 5(1)` |
+| Search | Hybrid: embeddings from open Hugging Face models plus BM25 keywords, optional reranking | Measured on a test set; see [Measuring retrieval](#measuring-retrieval) |
 | Vector database | Qdrant (local, Docker) | Open source, runs locally; Azure AI Search as an alternative backend later |
 | Models | Ollama locally; Azure OpenAI optional | Local mode keeps all data on the machine; the cloud is a switch, not a requirement |
 | Agent | LangGraph (planned) | Explicit steps, follow-up questions and a human approval step |
@@ -51,6 +52,7 @@ Reading the prompt is the bottleneck: about 2,000 tokens of retrieved law text t
 - **No legal texts or derived data in the repository.** Each user downloads the texts from EUR-Lex; `data/` is ignored by git.
 - **Inputs are checked:** downloads are accepted only from `europa.eu` hosts, a page that is not the regulation (for example a bot-check page) is not saved, the parse must match the known number of articles and annexes, and the SHA-256 and date of each text used are recorded in `data/raw/manifest.json`.
 - **Tests never use the network.** Real network access in a test raises an error.
+- **Services only over safe connections:** `OLLAMA_URL` and `QDRANT_URL` accept plain `http` only for this computer; anything else must be `https`.
 - **Use only invented examples** when trying the tool, especially with a cloud model.
 
 ## Quick start
@@ -86,16 +88,100 @@ Each chunk carries its citation, e.g. `EU AI Act (Regulation (EU) 2024/1689), An
 
 **Known limits of the parser:** long paragraphs are split into parts at point boundaries, so a part may start with a sub-point such as `(i)` without the point above it; footnote markers such as `(12)` stay in the text; recitals are not used yet.
 
-Local services (needed from the next version on):
+## Search and Q&A (local)
+
+Start the local services and load the model once:
 
 ```bash
 sudo docker compose up -d
 sudo docker compose exec ollama ollama pull llama3.2:3b
 ```
 
+Then:
+
+```bash
+aicheck index                       # embed all chunks into Qdrant (vectors and keywords)
+aicheck search "Is CV screening high-risk?"
+aicheck ask "Is CV screening high-risk?"
+```
+
+`aicheck ask` sends the question and the best 4 chunks to the local model, which must answer only from them and cite them as [1], [2]. The answer is checked: if it cites nothing, or cites a source it was not given, it is marked **unverified**. If the sources do not answer the question, the model must reply `NO SOURCE FOUND`. No sources, no model call.
+
+**First answer on the laptop** (`llama3.2:3b`, dense search with `arctic-s`): asked *"Is software that filters job applications high-risk?"*, it answered yes, because of Annex III, point 4(a) (recruitment or selection), citing only that source. Correct, and 36.7 s in total (905 prompt tokens in 23.6 s, 53 answer tokens in 6.2 s). It ignored a source it was given, Article 6(3), which holds the exception for Annex III systems that pose no significant risk and the rule that profiling is always high-risk. A one-shot answer from a small model stops at the first fitting source; the planned agent checks these steps one by one.
+
+### Search strategies
+
+| Strategy | How it works |
+|---|---|
+| `dense` | Vector search with an embedding model: finds text with similar meaning |
+| `bm25` | Keyword search: stemmed words, BM25 weights, inverse document frequency computed by Qdrant |
+| `hybrid` | Both, merged inside Qdrant with reciprocal rank fusion (default) |
+| `hybrid+rerank` | The best 20 hybrid results re-ordered by a small cross-encoder that reads question and chunk together |
+
+### Measuring retrieval
+
+[`eval/retrieval_questions.json`](eval/retrieval_questions.json) holds 20 questions worded as a business user would ask them, each with the article(s) a correct search must return. Every expected answer was checked against the parsed texts.
+
+```bash
+aicheck eval --embedder arctic-s,bge-base --strategy dense,bm25,hybrid,hybrid+rerank
+```
+
+For each model and strategy it prints hit@1 (right article first), hit@4 (right article among the 4 sources the language model sees), hit@20 (right article among the 20 candidates a reranker gets), MRR and time per query, and lists the misses. Details go to `out/eval/` (ignored by git).
+
+**Embedding models**, run on the CPU with [fastembed](https://github.com/qdrant/fastembed) (ONNX, no PyTorch), downloaded once into `models/` without a Hugging Face account and with Hugging Face telemetry switched off. Query and document prefixes follow each model card.
+
+| Key | Hugging Face model | Size | Licence |
+|---|---|---|---|
+| `minilm` | sentence-transformers/all-MiniLM-L6-v2 | 90 MB | Apache-2.0 |
+| `bge-small` | BAAI/bge-small-en-v1.5 | 67 MB | MIT |
+| `arctic-s` | snowflake/snowflake-arctic-embed-s | 130 MB | Apache-2.0 |
+| `bge-base` | BAAI/bge-base-en-v1.5 | 210 MB | MIT |
+| `nomic-q` | nomic-ai/nomic-embed-text-v1.5-Q | 130 MB | Apache-2.0 |
+
+**Rerankers:** `minilm-l6` (Xenova/ms-marco-MiniLM-L-6-v2, 80 MB, Apache-2.0, default), `minilm-l12` (Xenova/ms-marco-MiniLM-L-12-v2, 120 MB, Apache-2.0), `jina-tiny` (jinaai/jina-reranker-v1-tiny-en, 130 MB, Apache-2.0).
+
+#### Results so far (16 December 2026, 20 questions, laptop CPU)
+
+Vector search alone (`dense`), all five models:
+
+| Model | hit@1 | hit@4 | MRR | Seconds per query | Index time |
+|---|---|---|---|---|---|
+| minilm | 0.25 | 0.50 | 0.35 | 0.009 | 19 s |
+| bge-small | 0.40 | 0.60 | 0.50 | 0.016 | 53 s |
+| arctic-s | 0.25 | 0.65 | 0.42 | 0.015 | 38 s |
+| bge-base | 0.45 | 0.65 | 0.52 | 0.036 | 145 s |
+| nomic-q | 0.40 | 0.50 | 0.43 | 0.036 | 154 s |
+
+A second run gave identical numbers. Even the best models miss the right article in 7 of 20 questions: they return an article on the same topic instead (deployer obligations: Article 25 instead of 26; start date: Article 111 instead of 113). Many legal articles sound alike.
+
+All four strategies with the two best models (same 20 questions; hit@20 = right article among the 20 candidates):
+
+| Model | Strategy | hit@1 | hit@4 | hit@20 | MRR | Seconds per query |
+|---|---|---|---|---|---|---|
+| arctic-s | dense | 0.25 | 0.65 | 0.90 | 0.42 | 0.016 |
+| arctic-s | bm25 | 0.35 | 0.55 | 0.75 | 0.43 | 0.004 |
+| **arctic-s** | **hybrid** | 0.35 | **0.70** | 0.90 | 0.49 | 0.016 |
+| arctic-s | hybrid+rerank | 0.40 | 0.70 | 0.90 | 0.53 | 0.62 |
+| bge-base | dense | 0.45 | 0.65 | 0.95 | 0.52 | 0.038 |
+| bge-base | bm25 | 0.35 | 0.55 | 0.75 | 0.43 | 0.004 |
+| bge-base | hybrid | 0.45 | 0.60 | 0.90 | 0.53 | 0.038 |
+| bge-base | hybrid+rerank | 0.40 | 0.70 | 0.90 | 0.52 | 0.64 |
+
+What the numbers say:
+
+- **The right article is almost always found, but not ranked high enough.** It is among the top 20 in 18 or 19 of 20 questions, yet among the top 4 in at most 14. The weak point is ranking, not recall.
+- **Keyword search finds what vector search misses, and the other way round.** Hybrid search gains one question for arctic-s and loses one for bge-base; with 20 questions that is within noise.
+- **The reranker helps the first place a little, not the top 4.** It is a general web-search model (MS MARCO), not trained on legal text, and costs about 0.6 s per question on the laptop CPU.
+- **Defaults: `arctic-s` with `hybrid`.** As good as the best combination on hit@4, indexes in 40 s instead of 145 s, and needs no reranker download. `hybrid+rerank` is one setting away.
+- **One question is missed by every combination:** "Does a customer service chatbot have to tell people that they are talking to a machine?" The article says "informed that they are interacting with an AI system"; neither the words nor, apparently, the meaning match closely enough.
+
+Next steps for retrieval, each to be measured the same way: more test questions (40), and targeted searches by the agent instead of one free-text search (for a risk check it knows to look at Article 5, Article 6 and Annex III).
+
+With 20 questions, one question is 0.05; small differences are not meaningful.
+
 ## Roadmap
 
-1. **Version 1 (local):** embeddings and Qdrant, Q&A with citations, risk classification, FastAPI, about 20 test cases.
+1. **Version 1 (local):** embeddings and Qdrant, Q&A with citations (done in 0.2), risk classification as an agent, FastAPI, about 20 test cases.
 2. **Version 2:** full intake flow with human approval, C# client with Semantic Kernel, Azure OpenAI and Azure AI Search, about 40 test cases.
 3. **Version 3:** serving the model with vLLM on a rented GPU, measured against Ollama.
 
