@@ -97,3 +97,23 @@ def test_services_not_running_give_a_clear_message(tmp_path, monkeypatch, capsys
     import pytest
     with pytest.raises(KeyError):
         cli.main(["ask", "x"])
+
+
+def test_serve_starts_uvicorn_on_localhost_by_default(tmp_path, monkeypatch):
+    import uvicorn
+
+    from ai_act_gdpr_check import api
+
+    monkeypatch.chdir(tmp_path)
+    seen = {}
+    monkeypatch.setattr(api, "app_from_env", lambda: "the-app")
+    monkeypatch.setattr(uvicorn, "run", lambda app, **kw: seen.update(app=app, **kw))
+    assert cli.main(["serve"]) == 0
+    assert seen == {"app": "the-app", "host": "127.0.0.1", "port": 8000, "access_log": False}
+
+
+def test_serve_with_an_unreadable_key_file_gives_a_clear_error(tmp_path, monkeypatch, capsys):
+    monkeypatch.chdir(tmp_path)
+    monkeypatch.setenv("AICHECK_API_KEY_FILE", str(tmp_path / "missing.key"))
+    assert cli.main(["serve"]) == 1
+    assert "AICHECK_API_KEY_FILE cannot be read" in capsys.readouterr().err

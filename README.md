@@ -4,7 +4,7 @@ A RAG assistant that answers questions about the **EU AI Act** and the **GDPR** 
 
 > **Not legal advice.** The output is a draft for a reviewer (for example legal, data protection or IT security). Only the texts published in the Official Journal of the European Union are authentic.
 
-**Status: version 0.2.1, work in progress.** What works today: getting both regulations from EUR-Lex and splitting them into citable chunks (checked against the real texts), local vector search with open embedding models, a measured retrieval test, and a first Q&A that answers only from the retrieved sources. The agent and the API follow (see [Roadmap](#roadmap)).
+**Status: version 0.3.0, work in progress.** What works today: getting both regulations from EUR-Lex and splitting them into citable chunks (checked against the real texts), local hybrid search with open embedding models, a measured retrieval test, a Q&A that answers only from the retrieved sources, and an HTTP API (FastAPI) that runs in Docker. The agent follows (see [Roadmap](#roadmap)).
 
 ## Why
 
@@ -33,7 +33,8 @@ A plain Q&A mode answers questions about both texts, always with citations.
 | Language model | Ollama (local) | built | Keeps all data on the machine |
 | | Azure OpenAI as a switch | planned | The cloud as an option, not a requirement |
 | Agent | LangGraph | planned | Explicit steps, follow-up questions, human approval |
-| API | FastAPI, plus a C# client with Semantic Kernel | planned | A service other systems can call |
+| API | FastAPI, in Docker | built | A service other systems can call; see [HTTP API](#http-api) |
+| | C# client with Semantic Kernel | planned | Integration from .NET |
 
 ### Measured on a laptop (CPU only)
 
@@ -196,15 +197,50 @@ What a pilot with a business unit would report, and what is measured so far. No 
 | Draft acceptance | Share of drafts accepted without major changes | Not yet |
 | Wrong-but-cited rate | Share of answers whose citation does not support the claim | Not yet (needs a faithfulness check) |
 
+## HTTP API
+
+The same search and cited answers as the CLI, as a service other systems can call. Interactive documentation at `http://127.0.0.1:8000/docs` once it runs.
+
+```bash
+aicheck serve                                   # on this computer only: http://127.0.0.1:8000
+# or everything in containers (Ollama, Qdrant and the API):
+sudo docker compose --profile app up -d --build
+```
+
+| Endpoint | Does |
+|---|---|
+| `GET /health` | Whether Qdrant, the index and Ollama are ready |
+| `POST /search` | `{"question": "...", "k": 4}` → numbered sources with citation, title, score, URL and text |
+| `POST /ask` | Same input → answer, citation check result, the sources and timings, plus the notice that it is a draft for human review |
+
+```bash
+curl -s http://127.0.0.1:8000/ask -H "Content-Type: application/json" \
+  -d '{"question": "Is software that filters job applications high-risk?"}'
+```
+
+Security defaults:
+
+- listens on `127.0.0.1` only; in Docker the port is published on `127.0.0.1` only;
+- optional API key: set `AICHECK_API_KEY_FILE` to a file with a key of at least 16 characters (`chmod 600`); every request except `/health` then needs the header `X-API-Key`, compared in constant time;
+- input is validated (question length, `k` from 1 to 10); errors from Ollama or Qdrant return `503` with a short hint, without internals;
+- questions and answers are not logged, and request logging is off;
+- the container runs as a non-root user; inside Docker Compose, plain `http` is allowed only to the two service names `ollama` and `qdrant` (`AICHECK_ALLOW_HTTP_HOSTS`).
+
+The index is built once with `aicheck index` (from the host, into the same Qdrant); the API only reads it.
+
+**Checked on the laptop (16 December 2026):** the image builds in about 1 minute; in Compose, `/health` reported Qdrant, the index (1,078 chunks) and Ollama ready, and port 8000 listened on `127.0.0.1` only.
+
+**A real answer from `/ask`, and what it shows.** Asked *"Is software that filters job applications high-risk?"*, the API returned Annex III, point 4 as source [1] (ranked first by both vector and keyword search) and a correct answer. Its second sentence, about informing workers' representatives and giving information to deployers, comes from sources [2] (Article 26(7)) and [3] (Article 13), but the model cited only [1]. The citation check passed, because [1] was a real source. That is the faithfulness gap described above: correct content, wrong attribution. A per-sentence check against the cited source is on the roadmap.
+
 ## Roadmap
 
-1. **Version 1 (local):** embeddings and Qdrant, Q&A with citations (done in 0.2), risk classification as an agent, FastAPI, about 20 test cases.
+1. **Version 1 (local):** embeddings and Qdrant, Q&A with citations (done in 0.2), FastAPI and Docker (done in 0.3), risk classification as an agent, about 10 labelled use cases.
 2. **Version 2:** full intake flow with human approval, C# client with Semantic Kernel, Azure OpenAI and Azure AI Search, about 40 test cases.
 3. **Version 3:** serving the model with vLLM on a rented GPU, measured against Ollama.
 
 Each version reports measured results: correct risk class, correct articles cited, time per assessment.
 
-Also planned: a Dockerfile for the app itself (today only Ollama and Qdrant run in containers), pinned image digests, and authentication for Qdrant.
+Also planned: pinned image digests and authentication for Qdrant.
 
 ## Sources and licences
 

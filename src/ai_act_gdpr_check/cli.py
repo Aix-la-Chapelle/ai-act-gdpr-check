@@ -167,6 +167,19 @@ def cmd_eval(settings: Settings, keys: list[str], strategies: list[str], k: int,
     return 0
 
 
+def cmd_serve(host: str, port: int) -> int:
+    import uvicorn
+
+    from .api import app_from_env
+
+    if host not in ("127.0.0.1", "localhost", "::1"):
+        print(f"note: listening on {host}; anyone who can reach this address can use the API"
+              f"{'' if os.environ.get('AICHECK_API_KEY_FILE') else ' (no API key set)'}", file=sys.stderr)
+    # access_log=False: request lines are not needed, and questions never appear in logs anyway
+    uvicorn.run(app_from_env(), host=host, port=port, access_log=False)
+    return 0
+
+
 def cmd_ask(settings: Settings, key: str, strategy: str, question: str, k: int) -> int:
     from .answer import ask
 
@@ -225,6 +238,9 @@ def main(argv: list[str] | None = None) -> int:
         p.add_argument("--strategy", help="dense, bm25, hybrid or hybrid+rerank")
         p.add_argument("--reranker")
         p.add_argument("-k", type=int)
+    p = sub.add_parser("serve", help="run the HTTP API (FastAPI)")
+    p.add_argument("--host", default="127.0.0.1", help="default: this computer only")
+    p.add_argument("--port", type=int, default=8000)
     p = sub.add_parser("eval", help="measure retrieval on eval/retrieval_questions.json")
     p.add_argument("--embedder", help="model key, or several separated by commas")
     p.add_argument("--strategy", help="one or several of dense,bm25,hybrid,hybrid+rerank")
@@ -241,8 +257,10 @@ def main(argv: list[str] | None = None) -> int:
         settings = Settings.from_env()
         if getattr(args, "reranker", None):
             settings = replace(settings, reranker=args.reranker)
-        embedders = (args.embedder or settings.embedder).split(",")
+        embedders = (getattr(args, "embedder", None) or settings.embedder).split(",")
         k = getattr(args, "k", None) or settings.top_k
+        if args.cmd == "serve":
+            return cmd_serve(args.host, args.port)
         if args.cmd == "index":
             return cmd_index(settings, embedders)
         if args.cmd == "search":

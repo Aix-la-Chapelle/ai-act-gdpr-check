@@ -24,12 +24,13 @@ def load_dotenv(path: Path = Path(".env")) -> None:
         os.environ.setdefault(key.strip(), value.strip().strip('"').strip("'"))
 
 
-def check_service_url(url: str, name: str) -> str:
-    """Plain http only to this computer; anything else must be https (prompts and texts travel there)."""
+def check_service_url(url: str, name: str, extra_http_hosts: frozenset[str] = frozenset()) -> str:
+    """Plain http only to this computer, or to hosts named in AICHECK_ALLOW_HTTP_HOSTS (for example
+    the service names inside one Docker Compose network); anything else must be https."""
     parsed = urlparse(url)
     if parsed.scheme == "https" and parsed.hostname:
         return url.rstrip("/")
-    if parsed.scheme == "http" and parsed.hostname in LOCAL_HOSTS:
+    if parsed.scheme == "http" and (parsed.hostname in LOCAL_HOSTS or parsed.hostname in extra_http_hosts):
         return url.rstrip("/")
     raise ConfigError(f"{name} must be http://127.0.0.1 (local) or https://...; got {url!r}")
 
@@ -50,15 +51,16 @@ class Settings:
         load_dotenv()
         e = os.environ.get
         qdrant = e("QDRANT_URL", "http://127.0.0.1:6333")
+        allowed = frozenset(h.strip() for h in e("AICHECK_ALLOW_HTTP_HOSTS", "").split(",") if h.strip())
         try:
             top_k = int(e("AICHECK_TOP_K", "4"))
         except ValueError:
             raise ConfigError(f"AICHECK_TOP_K must be a whole number; got {e('AICHECK_TOP_K')!r}") from None
         return cls(
             data_dir=Path(e("AICHECK_DATA_DIR", "data")),
-            ollama_url=check_service_url(e("OLLAMA_URL", "http://127.0.0.1:11434"), "OLLAMA_URL"),
+            ollama_url=check_service_url(e("OLLAMA_URL", "http://127.0.0.1:11434"), "OLLAMA_URL", allowed),
             ollama_model=e("OLLAMA_MODEL", "llama3.2:3b"),
-            qdrant_url=qdrant if qdrant == ":memory:" else check_service_url(qdrant, "QDRANT_URL"),
+            qdrant_url=qdrant if qdrant == ":memory:" else check_service_url(qdrant, "QDRANT_URL", allowed),
             embedder=e("AICHECK_EMBEDDER", "arctic-s"),
             strategy=e("AICHECK_STRATEGY", "hybrid"),
             reranker=e("AICHECK_RERANKER", "minilm-l6"),

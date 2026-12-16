@@ -1,8 +1,9 @@
 # Local services. Both are bound to 127.0.0.1: neither has a password by default,
 # and Docker port mappings bypass the host firewall, so they must not listen on the network.
 #
-# Start:  sudo docker compose up -d
-# Stop:   sudo docker compose down        (data stays in the named volumes)
+# Start:  sudo docker compose up -d                          (Ollama and Qdrant)
+#         sudo docker compose --profile app up -d --build    (plus the API on 127.0.0.1:8000)
+# Stop:   sudo docker compose --profile app down             (data stays in the named volumes)
 
 name: ai-act-gdpr-check
 
@@ -24,7 +25,24 @@ services:
     volumes:
       - qdrant:/qdrant/storage
 
+  app:
+    build: .
+    profiles: ["app"]  # only with --profile app, so the CLI workflow stays as it was
+    depends_on: [ollama, qdrant]
+    ports:
+      - "127.0.0.1:8000:8000"
+    environment:
+      OLLAMA_URL: http://ollama:11434
+      QDRANT_URL: http://qdrant:6333
+      # plain http is allowed only to these two service names inside this Compose network
+      AICHECK_ALLOW_HTTP_HOSTS: ollama,qdrant
+      AICHECK_EMBEDDER: ${AICHECK_EMBEDDER:-arctic-s}
+      AICHECK_STRATEGY: ${AICHECK_STRATEGY:-hybrid}
+    volumes:
+      - app_models:/app/models  # the embedding model is downloaded once on first start
+
 volumes:
   ollama:
     name: ollama  # same volume as a plain `docker run -v ollama:...`, so models are not downloaded twice
   qdrant:
+  app_models:
