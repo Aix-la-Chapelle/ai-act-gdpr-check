@@ -1,0 +1,30 @@
+# Local services. Both are bound to 127.0.0.1: neither has a password by default,
+# and Docker port mappings bypass the host firewall, so they must not listen on the network.
+#
+# Start:  sudo docker compose up -d
+# Stop:   sudo docker compose down        (data stays in the named volumes)
+
+name: ai-act-gdpr-check
+
+services:
+  ollama:
+    image: ollama/ollama:latest  # TODO pin to a digest once version 1 works
+    ports:
+      - "127.0.0.1:11434:11434"
+    volumes:
+      - ollama:/root/.ollama
+
+  qdrant:
+    image: qdrant/qdrant:latest  # TODO pin to a digest once version 1 works
+    ports:
+      - "127.0.0.1:6333:6333"
+    environment:
+      # The open-source image sends anonymized usage statistics by default; switch them off.
+      QDRANT__TELEMETRY_DISABLED: "true"
+    volumes:
+      - qdrant:/qdrant/storage
+
+volumes:
+  ollama:
+    name: ollama  # same volume as a plain `docker run -v ollama:...`, so models are not downloaded twice
+  qdrant:
