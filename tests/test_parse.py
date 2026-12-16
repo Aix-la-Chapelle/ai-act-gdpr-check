@@ -113,3 +113,15 @@ def test_text_copied_from_a_browser():
 def test_page_footer_is_dropped():
     text = by_id(parse(load("copied_text.txt"), COPIED, is_html=False)[0])["test_txt:annexI:p1"].text
     assert text == "1. Employment."
+
+
+def test_chunk_limit_holds_even_without_point_breaks():
+    long_item = " ".join(f"Sentence number {i} explains an obligation in some detail." for i in range(60))
+    parts = _pack(["1. Intro.", long_item], limit=400)
+    assert all(len(p) <= 400 for p in parts)
+    assert " ".join(" ".join(p.split("\n")) for p in parts).split() == f"1. Intro. {long_item}".split()
+
+
+def test_a_single_endless_sentence_is_cut_at_spaces():
+    parts = _pack(["word " * 500], limit=300)
+    assert all(len(p) <= 300 for p in parts) and sum(p.count("word") for p in parts) == 500

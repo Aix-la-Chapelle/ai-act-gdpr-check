@@ -1,16 +1,16 @@
 # ai-act-gdpr-check
 
-An agentic RAG assistant that checks a proposed AI use case against the **EU AI Act** and the **GDPR** and drafts a cited assessment for human review.
+A RAG assistant that answers questions about the **EU AI Act** and the **GDPR** from the official texts, with citations. In progress: an agentic workflow on top of it that checks a proposed AI use case step by step and drafts a cited assessment for human review.
 
 > **Not legal advice.** The output is a draft for a reviewer (for example legal, data protection or IT security). Only the texts published in the Official Journal of the European Union are authentic.
 
-**Status: version 0.2, work in progress.** What works today: getting both regulations from EUR-Lex and splitting them into citable chunks (checked against the real texts), local vector search with open embedding models, a measured retrieval test, and a first Q&A that answers only from the retrieved sources. The agent and the API follow (see [Roadmap](#roadmap)).
+**Status: version 0.2.1, work in progress.** What works today: getting both regulations from EUR-Lex and splitting them into citable chunks (checked against the real texts), local vector search with open embedding models, a measured retrieval test, and a first Q&A that answers only from the retrieved sources. The agent and the API follow (see [Roadmap](#roadmap)).
 
 ## Why
 
-A small local model asked "In two sentences: what is the EU AI Act?" (`llama3.2:3b`, December 2026) answered that it is *"a proposed regulation"*. It was adopted as Regulation (EU) 2024/1689 and has been in force since 1 August 2024. A model answering from its training data alone can be out of date and cannot say where an answer comes from. This project makes every statement point to an article of the current text, and refuses when it finds no source.
+A small local model asked "In two sentences: what is the EU AI Act?" (`llama3.2:3b`, December 2026) answered that it is *"a proposed regulation"*. It was adopted as Regulation (EU) 2024/1689 and has been in force since 1 August 2024. A model answering from its training data alone can be out of date and cannot say where an answer comes from. Here the model may answer only from retrieved articles of the current text and must cite them; the code checks the citations, and without sources the model is not asked at all.
 
-## What it will do
+## What it will do (planned)
 
 A department describes an AI use case, for example *"HR wants an AI to pre-screen job applications"*. The agent:
 
@@ -24,14 +24,16 @@ A plain Q&A mode answers questions about both texts, always with citations.
 
 ## Design
 
-| Part | Choice | Why |
-|---|---|---|
-| Legal texts | EUR-Lex HTML, split per article paragraph and annex point | Every chunk is a precise citation, e.g. `EU AI Act (Regulation (EU) 2024/1689), Article 5(1)` |
-| Search | Hybrid: embeddings from open Hugging Face models plus BM25 keywords, optional reranking | Measured on a test set; see [Measuring retrieval](#measuring-retrieval) |
-| Vector database | Qdrant (local, Docker) | Open source, runs locally; Azure AI Search as an alternative backend later |
-| Models | Ollama locally; Azure OpenAI optional | Local mode keeps all data on the machine; the cloud is a switch, not a requirement |
-| Agent | LangGraph (planned) | Explicit steps, follow-up questions and a human approval step |
-| API | FastAPI (planned) | A service other systems can call; a C# client with Semantic Kernel is planned |
+| Part | Choice | Status | Why |
+|---|---|---|---|
+| Legal texts | EUR-Lex, split per article paragraph and annex point | built | Every chunk is a precise citation, e.g. `EU AI Act (Regulation (EU) 2024/1689), Article 5(1)` |
+| Search | Hybrid: embeddings from open Hugging Face models plus BM25 keywords, optional reranking | built, measured | See [Measuring retrieval](#measuring-retrieval) |
+| Vector database | Qdrant (local, Docker) | built | Open source, runs locally |
+| | Azure AI Search as a second backend | planned | |
+| Language model | Ollama (local) | built | Keeps all data on the machine |
+| | Azure OpenAI as a switch | planned | The cloud as an option, not a requirement |
+| Agent | LangGraph | planned | Explicit steps, follow-up questions, human approval |
+| API | FastAPI, plus a C# client with Semantic Kernel | planned | A service other systems can call |
 
 ### Measured on a laptop (CPU only)
 
@@ -105,7 +107,9 @@ aicheck search "Is CV screening high-risk?"
 aicheck ask "Is CV screening high-risk?"
 ```
 
-`aicheck ask` sends the question and the best 4 chunks to the local model, which must answer only from them and cite them as [1], [2]. The answer is checked: if it cites nothing, or cites a source it was not given, it is marked **unverified**. If the sources do not answer the question, the model must reply `NO SOURCE FOUND`. No sources, no model call.
+`aicheck ask` sends the question and the best 4 chunks to the local model, which must answer only from them and cite them as [1], [2]. The citations are checked: if the answer cites nothing, or cites a source it was not given, the **citation check fails** and the command exits with code 2. If the sources do not answer the question, the model must reply exactly `NO SOURCE FOUND`; only that exact reply counts as a refusal. No sources, no model call.
+
+**What the check does not do:** it does not confirm that each cited source supports the statement (faithfulness). That stays with the reviewer for now; checking it automatically is on the roadmap.
 
 **First answer on the laptop** (`llama3.2:3b`, dense search with `arctic-s`): asked *"Is software that filters job applications high-risk?"*, it answered yes, because of Annex III, point 4(a) (recruitment or selection), citing only that source. Correct, and 36.7 s in total (905 prompt tokens in 23.6 s, 53 answer tokens in 6.2 s). It ignored a source it was given, Article 6(3), which holds the exception for Annex III systems that pose no significant risk and the rule that profiling is always high-risk. A one-shot answer from a small model stops at the first fitting source; the planned agent checks these steps one by one.
 
@@ -179,6 +183,19 @@ Next steps for retrieval, each to be measured the same way: more test questions 
 
 With 20 questions, one question is 0.05; small differences are not meaningful.
 
+## Pilot KPIs
+
+What a pilot with a business unit would report, and what is measured so far. No time savings are claimed until they are measured with reviewers.
+
+| KPI | How to measure | Measured so far |
+|---|---|---|
+| Time to a first draft | Wall-clock time per question or assessment | 36.7 s for one cited answer on a laptop CPU |
+| Retrieval quality | hit@4 on the labelled questions | 0.70 (14 of 20) with `hybrid` |
+| Risk-class accuracy | Share of labelled use cases classified correctly | Not yet (needs the agent) |
+| Reviewer time saved | Reviewer minutes per assessment with and without the draft, same cases | Not yet (needs reviewers) |
+| Draft acceptance | Share of drafts accepted without major changes | Not yet |
+| Wrong-but-cited rate | Share of answers whose citation does not support the claim | Not yet (needs a faithfulness check) |
+
 ## Roadmap
 
 1. **Version 1 (local):** embeddings and Qdrant, Q&A with citations (done in 0.2), risk classification as an agent, FastAPI, about 20 test cases.
@@ -186,6 +203,8 @@ With 20 questions, one question is 0.05; small differences are not meaningful.
 3. **Version 3:** serving the model with vLLM on a rented GPU, measured against Ollama.
 
 Each version reports measured results: correct risk class, correct articles cited, time per assessment.
+
+Also planned: a Dockerfile for the app itself (today only Ollama and Qdrant run in containers), pinned image digests, and authentication for Qdrant.
 
 ## Sources and licences
 

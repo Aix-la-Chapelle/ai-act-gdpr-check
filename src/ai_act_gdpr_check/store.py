@@ -16,6 +16,7 @@ from qdrant_client import models as qm
 
 from . import bm25
 from .embed import Embedder, document_text
+from .errors import CollectionMissing, ConfigError, MissingDataError
 
 MODES = ("dense", "bm25", "hybrid")
 SCHEMA = "v2"  # bump when the vector layout changes, so old collections are not misread
@@ -24,7 +25,7 @@ SCHEMA = "v2"  # bump when the vector layout changes, so old collections are not
 def load_chunks(data_dir: Path) -> list[dict]:
     files = sorted((data_dir / "processed").glob("*.jsonl"))
     if not files:
-        raise FileNotFoundError(f"no chunks in {data_dir / 'processed'}; run 'aicheck parse' first")
+        raise MissingDataError(f"no chunks in {data_dir / 'processed'}; run 'aicheck parse' first")
     chunks = []
     for f in files:
         with f.open(encoding="utf-8") as fh:
@@ -80,9 +81,9 @@ class Store:
 
     def search(self, question: str, k: int, mode: str = "hybrid", candidates: int = 20) -> list[Hit]:
         if mode not in MODES:
-            raise ValueError(f"unknown search mode {mode!r}; choose one of: {', '.join(MODES)}")
+            raise ConfigError(f"unknown search mode {mode!r}; choose one of: {', '.join(MODES)}")
         if not self.exists():
-            raise LookupError(f"collection {self.collection} not found; run 'aicheck index' first")
+            raise CollectionMissing(f"collection {self.collection} not found; run 'aicheck index' first")
         ids, vals = bm25.query_vector(question)
         sparse = qm.SparseVector(indices=ids, values=vals)
         if mode == "bm25":

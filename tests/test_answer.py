@@ -29,11 +29,11 @@ def test_prompt_numbers_the_sources_with_citations():
     assert "\n\n[2] Act, gdpr:art17:p1" in p and p.endswith("Question: How fast?")
 
 
-def test_cited_answer_is_verified_and_request_is_deterministic():
+def test_cited_answer_passes_the_citation_check_and_request_is_deterministic():
     seen = {}
     a = ask("How fast?", HITS, "http://127.0.0.1:11434", "llama3.2:3b",
             ollama("Within 72 hours [1].", seen))
-    assert a.verified and a.cited == [1] and not a.refused
+    assert a.citations_ok and a.cited == [1] and not a.refused
     assert seen["options"]["temperature"] == 0 and seen["stream"] is False
     assert seen["messages"][0]["role"] == "system" and "ONLY the numbered sources" in seen["messages"][0]["content"]
     assert a.stats == {"prompt_tokens": 300, "prompt_seconds": 12.0, "answer_tokens": 50,
@@ -45,14 +45,14 @@ def test_cited_answer_is_verified_and_request_is_deterministic():
     ("Within 72 hours [3].", [], [3]),       # cites a source it was not given
     ("Within 72 hours [1][3].", [1], [3]),
 ])
-def test_unsupported_answers_are_not_verified(reply, cited, invalid):
+def test_unsupported_answers_fail_the_citation_check(reply, cited, invalid):
     a = ask("q", HITS, "http://127.0.0.1:11434", "m", ollama(reply))
-    assert not a.verified and (a.cited, a.invalid) == (cited, invalid)
+    assert not a.citations_ok and (a.cited, a.invalid) == (cited, invalid)
 
 
 def test_refusal():
     a = ask("q", HITS, "http://127.0.0.1:11434", "m", ollama(REFUSAL))
-    assert a.refused and a.verified
+    assert a.refused and a.citations_ok
 
 
 def test_no_sources_means_no_model_call():
@@ -86,3 +86,17 @@ def test_dotenv_does_not_override_the_environment(tmp_path, monkeypatch):
     import os
     assert os.environ["AICHECK_A"] == "from_env" and os.environ["AICHECK_B"] == "quoted"
     monkeypatch.delenv("AICHECK_B")
+
+
+@pytest.mark.parametrize("reply", [
+    "Annex III applies [1][9]. NO SOURCE FOUND for the GDPR part.",  # invented source hidden behind the refusal words
+    "NO SOURCE FOUND, but probably high-risk.",
+])
+def test_only_an_exact_refusal_counts_as_refusal(reply):
+    a = ask("q", HITS, "http://127.0.0.1:11434", "m", ollama(reply))
+    assert not a.refused and not a.citations_ok
+
+
+@pytest.mark.parametrize("reply", ["NO SOURCE FOUND", " NO SOURCE FOUND.\n"])
+def test_exact_refusal_variants(reply):
+    assert ask("q", HITS, "http://127.0.0.1:11434", "m", ollama(reply)).refused

@@ -34,9 +34,16 @@ class Answer:
     stats: dict
 
     @property
-    def verified(self) -> bool:
-        """Cites at least one source and only sources that were given."""
+    def citations_ok(self) -> bool:
+        """The answer cites at least one source and only sources it was given (or is a clean refusal).
+
+        This does NOT check that each cited source supports the statement (faithfulness)."""
         return self.refused or (bool(self.cited) and not self.invalid)
+
+
+def is_refusal(text: str) -> bool:
+    """Only the exact refusal counts; a partial answer that also says it is a refusal is not one."""
+    return text.strip().rstrip(".").strip() == REFUSAL
 
 
 def check_citations(text: str, n_sources: int) -> tuple[list[int], list[int]]:
@@ -64,7 +71,7 @@ def ask(question: str, hits: list[Hit], ollama_url: str, model: str,
         if own:
             client.close()
     text = data["message"]["content"].strip()
-    refused = REFUSAL in text
+    refused = is_refusal(text)
     cited, invalid = check_citations(text, len(hits))
     ns = 1e9
     stats = {

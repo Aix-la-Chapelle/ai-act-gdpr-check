@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+from .errors import ConfigError
 from .rerank import Reranker, rerank
 from .store import MODES, Hit, Store
 
@@ -12,9 +13,9 @@ class Retriever:
     def __init__(self, store: Store, strategy: str = "hybrid", reranker: Reranker | None = None,
                  candidates: int = 20):
         if strategy not in STRATEGIES:
-            raise ValueError(f"unknown strategy {strategy!r}; choose one of: {', '.join(STRATEGIES)}")
+            raise ConfigError(f"unknown strategy {strategy!r}; choose one of: {', '.join(STRATEGIES)}")
         if strategy.endswith("+rerank") and reranker is None:
-            raise ValueError("strategy hybrid+rerank needs a reranker")
+            raise ConfigError("strategy hybrid+rerank needs a reranker")
         self.store, self.strategy, self.reranker, self.candidates = store, strategy, reranker, candidates
 
     @property

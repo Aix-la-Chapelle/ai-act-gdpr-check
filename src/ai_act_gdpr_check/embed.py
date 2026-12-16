@@ -11,6 +11,8 @@ from dataclasses import dataclass
 from pathlib import Path
 from typing import Protocol
 
+from .errors import ConfigError
+
 BGE_QUERY = "Represent this sentence for searching relevant passages: "
 
 
@@ -51,7 +53,7 @@ class Embedder(Protocol):
 class FastEmbedder:
     def __init__(self, key: str, cache_dir: Path = Path("models")):
         if key not in MODELS:
-            raise ValueError(f"unknown embedder {key!r}; choose one of: {', '.join(MODELS)}")
+            raise ConfigError(f"unknown embedder {key!r}; choose one of: {', '.join(MODELS)}")
         os.environ.setdefault("HF_HUB_DISABLE_TELEMETRY", "1")
         from fastembed import TextEmbedding  # imported late: tests never load a model
 

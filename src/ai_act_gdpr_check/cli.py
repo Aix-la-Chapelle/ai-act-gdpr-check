@@ -12,6 +12,7 @@ from datetime import datetime
 from pathlib import Path
 
 from .config import Settings, load_dotenv
+from .errors import SetupError
 from .fetch import FetchError, fetch, manual_instructions, record
 from .parse import ParseError, parse
 from .sources import SOURCES
@@ -86,6 +87,12 @@ def cmd_parse(keys: list[str]) -> int:
             print(f"{key}: {exc}", file=sys.stderr)
             status = 1
             continue
+        if problems:
+            for p in problems:
+                print(f"{key}: CHECK FAILED: {p}", file=sys.stderr)
+            print(f"{key}: nothing written; the text does not match the known structure.", file=sys.stderr)
+            status = 1
+            continue
         record(src, path)  # also covers pages saved by hand from a browser
         target = out / f"{key}.jsonl"
         with target.open("w", encoding="utf-8") as fh:
@@ -98,9 +105,6 @@ def cmd_parse(keys: list[str]) -> int:
               f"(longest {longest} characters) -> {target}")
         if chunks:
             print(f"  last chunk {chunks[-1].citation}: ...{chunks[-1].text[-120:]!r}")
-        for p in problems:
-            print(f"  CHECK FAILED: {p}", file=sys.stderr)
-            status = 1
     return status
 
 
@@ -175,15 +179,33 @@ def cmd_ask(settings: Settings, key: str, strategy: str, question: str, k: int) 
     print(ans.text + "\n")
     if ans.refused:
         print("Refused: the sources do not answer the question.")
-    elif not ans.verified:
-        print(f"WARNING: unverified answer (cited {ans.cited or 'nothing'}, "
-              f"invalid {ans.invalid or 'none'}). Do not rely on it.")
+    elif ans.citations_ok:
+        print("Citation check passed: the answer cites only sources it was given. "
+              "Whether each source supports the statement is for the reviewer to check.")
+    else:
+        print(f"CITATION CHECK FAILED (cited {ans.cited or 'nothing'}, invalid {ans.invalid or 'none'}). "
+              f"Do not rely on this answer.")
     print("Sources:")
     for i, h in enumerate(hits, start=1):
         mark = "*" if i in ans.cited else " "
         print(f" {mark}[{i}] {h.chunk['citation']}: {h.chunk['title']} ({h.score:.3f})")
     print(f"\nDraft for human review, not legal advice. Timing: {ans.stats}")
-    return 0 if ans.verified else 2
+    return 0 if ans.citations_ok else 2
+
+
+def service_hint(exc: Exception) -> str | None:
+    """A readable message for failures of Ollama or Qdrant; None for anything else."""
+    import httpx
+    from qdrant_client.http.exceptions import ResponseHandlingException, UnexpectedResponse
+
+    if isinstance(exc, (ResponseHandlingException, UnexpectedResponse)):
+        return "Qdrant is not reachable or returned an error; is it running? (sudo docker compose up -d)"
+    if isinstance(exc, httpx.HTTPStatusError):
+        return (f"Ollama returned HTTP {exc.response.status_code}; is the model pulled? "
+                f"(sudo docker compose exec ollama ollama pull <model>)")
+    if isinstance(exc, httpx.HTTPError):
+        return "Ollama is not reachable; is it running? (sudo docker compose up -d)"
+    return None
 
 
 def main(argv: list[str] | None = None) -> int:
@@ -229,8 +251,14 @@ def main(argv: list[str] | None = None) -> int:
             strategies = (args.strategy or "dense,bm25,hybrid,hybrid+rerank").split(",")
             return cmd_eval(settings, embedders, strategies, k, args.reindex)
         return cmd_ask(settings, embedders[0], args.strategy or settings.strategy, args.question, k)
-    except (FileNotFoundError, LookupError, ValueError) as exc:
+    except SetupError as exc:
         print(f"error: {exc}", file=sys.stderr)
+        return 1
+    except Exception as exc:  # services not running or answering with an error
+        hint = service_hint(exc)
+        if hint is None:
+            raise
+        print(f"error: {hint} ({exc.__class__.__name__})", file=sys.stderr)
         return 1
 
 

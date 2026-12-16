@@ -181,7 +181,34 @@ def _paragraphs(lines: list[str]) -> list[tuple[str, list[str]]]:
     return groups
 
 
+def _split_long(item: str, limit: int) -> list[str]:
+    """Split one over-long item at sentence ends, then at spaces, so no piece exceeds the limit."""
+    if len(item) <= limit:
+        return [item]
+    pieces: list[str] = []
+    buf = ""
+    for sentence in re.split(r"(?<=[.;:])\s+", item):
+        while len(sentence) > limit:  # a single sentence longer than the limit: cut at a space
+            cut = sentence.rfind(" ", 0, limit)
+            cut = cut if cut > 0 else limit
+            if buf:
+                pieces.append(buf)
+                buf = ""
+            pieces.append(sentence[:cut].rstrip())
+            sentence = sentence[cut:].lstrip()
+        if buf and len(buf) + 1 + len(sentence) > limit:
+            pieces.append(buf)
+            buf = sentence
+        else:
+            buf = f"{buf} {sentence}".strip()
+    if buf:
+        pieces.append(buf)
+    return pieces
+
+
 def _pack(items: list[str], limit: int = MAX_CHARS) -> list[str]:
+    """Join items into parts of at most `limit` characters, breaking only between items."""
+    items = [piece for item in items for piece in _split_long(item, limit)]
     parts: list[str] = []
     buf: list[str] = []
     size = 0

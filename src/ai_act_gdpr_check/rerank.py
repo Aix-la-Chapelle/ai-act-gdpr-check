@@ -7,6 +7,7 @@ from pathlib import Path
 from typing import Protocol
 
 from .embed import document_text
+from .errors import ConfigError
 from .store import Hit
 
 RERANKERS: dict[str, tuple[str, int, str]] = {
@@ -26,7 +27,7 @@ class Reranker(Protocol):
 class CrossEncoderReranker:
     def __init__(self, key: str, cache_dir: Path = Path("models")):
         if key not in RERANKERS:
-            raise ValueError(f"unknown reranker {key!r}; choose one of: {', '.join(RERANKERS)}")
+            raise ConfigError(f"unknown reranker {key!r}; choose one of: {', '.join(RERANKERS)}")
         os.environ.setdefault("HF_HUB_DISABLE_TELEMETRY", "1")
         from fastembed.rerank.cross_encoder import TextCrossEncoder
 

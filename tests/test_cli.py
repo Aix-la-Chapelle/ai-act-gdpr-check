@@ -37,7 +37,9 @@ def test_count_mismatch_fails(tmp_path, monkeypatch, capsys):
     monkeypatch.setitem(SOURCES, "gdpr", Source("gdpr", "X", "0", articles=99, annexes=0))
     (raw / "gdpr.txt").write_text((FIX / "copied_text.txt").read_text(encoding="utf-8"), encoding="utf-8")
     assert cli.main(["parse", "--law", "gdpr"]) == 1
-    assert "CHECK FAILED: expected 99 articles, found 2" in capsys.readouterr().err
+    err = capsys.readouterr().err
+    assert "CHECK FAILED: expected 99 articles, found 2" in err and "nothing written" in err
+    assert not (tmp_path / "processed" / "gdpr.jsonl").exists()
 
 
 def test_eval_command_with_a_fake_model(tmp_path, monkeypatch, capsys):
@@ -68,3 +70,30 @@ def test_remote_plain_http_ollama_is_refused(tmp_path, monkeypatch, capsys):
     monkeypatch.setenv("OLLAMA_URL", "http://10.0.0.5:11434")
     assert cli.main(["ask", "anything"]) == 1
     assert "OLLAMA_URL must be" in capsys.readouterr().err
+
+
+def test_services_not_running_give_a_clear_message(tmp_path, monkeypatch, capsys):
+    import httpx
+    from qdrant_client.http.exceptions import ResponseHandlingException
+
+    monkeypatch.chdir(tmp_path)
+    monkeypatch.setattr(cli, "make_embedder", lambda key: None)
+
+    def qdrant_down(*a, **k):
+        raise ResponseHandlingException(ConnectionRefusedError("refused"))
+    monkeypatch.setattr(cli, "cmd_search", qdrant_down)
+    assert cli.main(["search", "x"]) == 1
+    assert "Qdrant is not reachable" in capsys.readouterr().err
+
+    def ollama_down(*a, **k):
+        raise httpx.ConnectError("refused")
+    monkeypatch.setattr(cli, "cmd_ask", ollama_down)
+    assert cli.main(["ask", "x"]) == 1
+    assert "Ollama is not reachable" in capsys.readouterr().err
+
+    def bug(*a, **k):
+        raise KeyError("a real bug must not be hidden")
+    monkeypatch.setattr(cli, "cmd_ask", bug)
+    import pytest
+    with pytest.raises(KeyError):
+        cli.main(["ask", "x"])

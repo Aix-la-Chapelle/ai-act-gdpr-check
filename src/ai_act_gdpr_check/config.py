@@ -7,6 +7,8 @@ from dataclasses import dataclass
 from pathlib import Path
 from urllib.parse import urlparse
 
+from .errors import ConfigError
+
 LOCAL_HOSTS = {"127.0.0.1", "localhost", "::1"}
 
 
@@ -29,7 +31,7 @@ def check_service_url(url: str, name: str) -> str:
         return url.rstrip("/")
     if parsed.scheme == "http" and parsed.hostname in LOCAL_HOSTS:
         return url.rstrip("/")
-    raise ValueError(f"{name} must be http://127.0.0.1 (local) or https://...; got {url!r}")
+    raise ConfigError(f"{name} must be http://127.0.0.1 (local) or https://...; got {url!r}")
 
 
 @dataclass(frozen=True)
@@ -48,6 +50,10 @@ class Settings:
         load_dotenv()
         e = os.environ.get
         qdrant = e("QDRANT_URL", "http://127.0.0.1:6333")
+        try:
+            top_k = int(e("AICHECK_TOP_K", "4"))
+        except ValueError:
+            raise ConfigError(f"AICHECK_TOP_K must be a whole number; got {e('AICHECK_TOP_K')!r}") from None
         return cls(
             data_dir=Path(e("AICHECK_DATA_DIR", "data")),
             ollama_url=check_service_url(e("OLLAMA_URL", "http://127.0.0.1:11434"), "OLLAMA_URL"),
@@ -56,5 +62,5 @@ class Settings:
             embedder=e("AICHECK_EMBEDDER", "arctic-s"),
             strategy=e("AICHECK_STRATEGY", "hybrid"),
             reranker=e("AICHECK_RERANKER", "minilm-l6"),
-            top_k=int(e("AICHECK_TOP_K", "4")),
+            top_k=top_k,
         )
