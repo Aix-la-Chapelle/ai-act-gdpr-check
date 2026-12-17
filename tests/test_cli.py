@@ -117,3 +117,50 @@ def test_serve_with_an_unreadable_key_file_gives_a_clear_error(tmp_path, monkeyp
     monkeypatch.setenv("AICHECK_API_KEY_FILE", str(tmp_path / "missing.key"))
     assert cli.main(["serve"]) == 1
     assert "AICHECK_API_KEY_FILE cannot be read" in capsys.readouterr().err
+
+
+def test_assess_interactive_saves_an_approved_report(tmp_path, monkeypatch, capsys):
+    from fakes import FakeEmbedder, law_chunks
+    from ai_act_gdpr_check.facts import Facts
+    from ai_act_gdpr_check.store import Store, connect
+
+    monkeypatch.chdir(tmp_path)
+    store = Store(connect(":memory:"), FakeEmbedder())
+    store.index(law_chunks())
+    monkeypatch.setattr(cli, "assessment_store", lambda settings: store)
+    monkeypatch.setattr(cli, "make_extractor", lambda settings, **kw: lambda d: Facts(role="deployer"))
+    monkeypatch.setattr(cli, "wait_for_ollama", lambda url: None)
+    # role (Enter accepts the suggestion), 4 prohibited practices, area (typed by the person), interacts,
+    # generates, personal data; then approve and a note
+    replies = iter(["", "n", "n", "n", "n", "none", "y", "y", "n", "y", "checked"])
+    monkeypatch.setattr("builtins.input", lambda prompt="": next(replies))
+    assert cli.main(["assess", "A website chatbot for product questions."]) == 0
+    out = capsys.readouterr().out
+    assert "Confirm the model's suggestions" in out and "APPROVED." in out
+    saved = list((tmp_path / "out" / "assessments").glob("*.md"))
+    text = saved[0].read_text()
+    assert "(APPROVED by reviewer; not legal advice)" in text and "**Reviewer note:** checked" in text
+    assert "transparency obligations" in text
+
+
+def test_assess_eval_reports_both_numbers(tmp_path, monkeypatch, capsys):
+    import json as _json
+    from pathlib import Path as _Path
+
+    from fakes import FakeEmbedder, law_chunks
+    from ai_act_gdpr_check.facts import Facts
+    from ai_act_gdpr_check.store import Store, connect
+
+    monkeypatch.chdir(tmp_path)
+    store = Store(connect(":memory:"), FakeEmbedder())
+    store.index(law_chunks())
+    cases = _json.loads((_Path(cli.__file__).parents[2] / "eval" / "use_cases.json").read_text())["cases"]
+    monkeypatch.setattr(cli, "assessment_store", lambda settings: store)
+    # a weak model: gets nothing from the description, so everything is asked
+    monkeypatch.setattr(cli, "make_extractor", lambda settings, **kw: lambda d: Facts())
+    monkeypatch.setattr(cli, "wait_for_ollama", lambda url: None)
+    assert cli.main(["assess-eval"]) == 0
+    out = capsys.readouterr().out
+    assert "Rules with the correct facts: 10 of 10" in out
+    assert out.count("Risk class right: 10 of 10") == 3  # plain trusted, grounded trusted, grounded confirmed
+    assert "Wrong facts used without asking, plain form, trusted: 0" in out

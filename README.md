@@ -1,6 +1,6 @@
 # ai-act-gdpr-check
 
-Ask a question about the **EU AI Act** or the **GDPR** and get an answer drawn only from the official texts, with every statement tied to an article you can check. It runs entirely on a laptop. The next step is an agent that takes a proposed AI use case and works through the law step by step, ending in a cited draft for a human reviewer.
+Ask a question about the **EU AI Act** or the **GDPR** and get an answer drawn only from the official texts, with every statement tied to an article you can check. It runs entirely on a laptop. On top of that, an agent takes a proposed AI use case, works through the law step by step, asks when facts are missing, and ends with a cited draft that a human reviewer approves or rejects.
 
 > **Not legal advice.** Everything this tool produces is a draft for a reviewer, for example from legal, data protection or IT security. Only the texts published in the Official Journal of the European Union are authentic.
 
@@ -10,7 +10,7 @@ Before writing any code, I asked a small local model a simple question: *"In two
 
 That is the problem in a nutshell. When a department wants to use an AI tool ("HR wants an AI to pre-screen job applications"), someone has to check it against the AI Act and the GDPR. That check needs the current text and exact references, not a confident summary from memory. So in this project the model may answer only from articles it has just retrieved, it must cite them, and the code checks those citations. If nothing relevant is found, the model is not asked at all.
 
-## Where it stands (version 0.3.0)
+## Where it stands (version 0.4.0)
 
 **Works today**
 
@@ -18,11 +18,9 @@ That is the problem in a nutshell. When a department wants to use an AI tool ("H
 - Hybrid search (meaning plus keywords) in a local Qdrant database, compared across five open embedding models and four search strategies on 20 test questions.
 - Cited answers from a local model (Ollama), with a citation check and a strict refusal rule.
 - The same as an HTTP API (FastAPI) that runs in Docker.
+- An agent (LangGraph) that checks an AI use case step by step: prohibited practices, the high-risk list, the exception and its profiling rule, transparency, GDPR. The model suggests the facts, a person confirms or corrects them, fixed rules decide, every finding cites the exact article, point or sentence, and a reviewer approves or rejects the draft.
 
-**In progress**
-
-- An agent (LangGraph) that checks a use case step by step: prohibited practices, the high-risk list, the exceptions, GDPR points. It asks follow-up questions when information is missing, and waits for human approval.
-- Then Azure OpenAI as an optional cloud model and a small C# client (Semantic Kernel). See [What's next](#whats-next).
+**Next:** the amended AI Act text, the agent in the API, Azure OpenAI as an optional cloud model, and a small C# client (Semantic Kernel). See [What's next](#whats-next).
 
 ## What I learned so far
 
@@ -30,7 +28,9 @@ That is the problem in a nutshell. When a department wants to use an AI tool ("H
 - **Meaning and keywords fail on different questions, so I use both.** Vector search found the start date of the AI Act; keyword search missed it. Keyword search found the definition of an "AI system"; vector search missed it. Combined, the best setup gets 14 of 20, against 13 for vectors alone and 11 for keywords alone. A larger embedding model (`bge-base`, twice the vector size) did not do better.
 - **On a laptop CPU, reading the sources costs more time than writing the answer.** One real question: 905 prompt tokens read in 23.6 s, a 53-token answer written in 6.2 s. That is why the pieces are kept short (at most 1,500 characters) and only the best 4 go to the model.
 - **A citation check catches invented sources, but not wrong attribution.** In a real API answer, the model stated facts from sources [2] and [3] but cited only [1]. The content was right, the check passed (because [1] was a real source), and the attribution was wrong. That is why I describe the check as a *citation* check, not as verification. A per-sentence check against the cited source is on the list.
-- **A small model answering in one go stops at the first fitting source.** Asked whether CV-screening software is high-risk, it correctly cited Annex III, point 4, but ignored Article 6(3) in the same set of sources: the exception for low-risk cases and the rule that profiling is always high-risk. This is the main reason for the agent: it will check those steps one by one instead of hoping the model notices them.
+- **A small model answering in one go stops at the first fitting source.** Asked whether CV-screening software is high-risk, it correctly cited Annex III, point 4, but ignored Article 6(3) in the same set of sources: the exception for low-risk cases and the rule that profiling is always high-risk. That is why the agent does not let the model decide. The legal steps are code, tested on every labelled case.
+- **A small model cannot even be trusted to fill in the form.** Told to answer "unknown" whenever the description does not say, `llama3.2:3b` still filled in 19 facts wrongly across 10 use cases, most often the area (6 of 10, including a CV-ranking tool and a loan model) and whether people interact with the system (6 of 10). Trusting its form, the agent got the risk class right for only 5 of 10 cases, even though the rules get 10 of 10 with correct facts. A wrongly filled fact is worse than an empty one, because it skips the question that would have caught it. My first fix was a person confirming every fact the rules use: 10 of 10 right, but 11 questions per case and 17 corrections. Then I asked what that was compensating for, and changed the extraction instead: the model must quote its evidence, code checks the quote, negative answers need negative evidence, and the area is cross-checked by searching Annex III. Trusted, that took the agent from 5 to 9 of 10, and the wrong facts from 19 to 6 (see [The evidence](#the-evidence)).
+- **A tool about current law has to say which version of the law it uses.** While building the agent I found that the AI Act was amended in 2026 by Regulation (EU) 2026/1744 (the Digital Omnibus on AI): new application dates and new prohibited practices. The texts in this project are the original 2024 publication, the same "outdated answer" problem the project started from. Every report now states its text basis, and loading the amended text is next.
 
 ## How it works
 
@@ -47,6 +47,16 @@ That is the problem in a nutshell. When a department wants to use an AI tool ("H
 6. **Check** (`answer.py`). If the answer cites nothing, or cites a source it was not given, the citation check fails. Only the exact refusal counts as a refusal.
 
 **Measuring** (`evaluate.py`, [`eval/retrieval_questions.json`](eval/retrieval_questions.json)): 20 questions worded as a business user would ask them, each with the article a correct search must return. I checked every expected answer against the parsed texts before using it.
+
+**For a use case: the agent** (`agent.py`, `facts.py`, `rules.py`), a LangGraph workflow:
+
+7. **Suggest, with evidence** (`grounding.py`). The local model fills in a fixed form about the use case (role, area, the prohibited practices, profiling, transparency, personal data) using Ollama's structured output, and quotes the phrase from the description behind each value. Code then keeps only what holds up: the quote must appear in the description word for word; a "no" needs a negative quote ("does not…", "no data…"), because a wrong "no" skips a check; "area: none" is never taken from the model; and the model's area must match a search of the eight Annex III points. Everything else stays "unknown".
+8. **Confirm and ask.** The workflow pauses and shows a person every fact the rules depend on: suggested ones to confirm with Enter or correct, unknown ones to answer. A new answer can open a new question (no profiling → is it only a narrow procedural task?). The report records for each fact whether the model suggested it and the person confirmed or corrected it, or the person supplied it.
+9. **Apply the rules.** Code, not the model, decides in a fixed order: Article 5 (prohibited), Article 6(2) and Annex III (high-risk), the Article 6(3) exception and its profiling rule, Article 50 (transparency), then obligations (Articles 4, 16, 26) and GDPR (Articles 6, 9, 22, 35). Unknown facts that matter make the result "undetermined", never "minimal".
+10. **Cite exactly.** Each finding points to the chunk it rests on, fetched by its id rather than searched, and narrowed to the point or sentence: Article 5(1)(f) for emotion recognition at work, the last sentence of Article 6(3) for profiling. A source missing from the index is flagged, not hidden.
+11. **Review.** The workflow pauses again with the draft. A reviewer approves or rejects it with a note; the report is saved with its facts, who supplied each fact (description or person), the citations and the decision.
+
+[`eval/use_cases.json`](eval/use_cases.json) holds 10 invented use cases (two prohibited, three high-risk, one exception, two with transparency obligations, two minimal), each with every fact a careful reviewer would establish and the expected class.
 
 ## Try it
 
@@ -111,6 +121,22 @@ aicheck eval --embedder arctic-s,bge-base --strategy dense,bm25,hybrid,hybrid+re
 
 It prints, per model and strategy, how often the right article comes first (hit@1), is among the 4 sources the model sees (hit@4), or is among 20 candidates (hit@20), plus MRR, time per query and every miss. Details go to `out/eval/`, which git ignores.
 
+**6. Check a use case with the agent** (use invented or anonymised descriptions):
+
+```bash
+aicheck assess "HR wants to buy a tool that scores and ranks applicants; recruiters make the final decision."
+```
+
+It reads the description, shows the model's suggestions for you to confirm (Enter) or correct, asks about what it does not know (`y`, `n`, or Enter for unknown), shows the draft and asks you to approve or reject it. The report and its data are saved in `out/assessments/` (ignored by git).
+
+**7. Measure the agent:**
+
+```bash
+aicheck assess-eval
+```
+
+It reports three numbers: whether the rules get every case right when given the correct facts; how the agent does when it trusts the model's suggestions (only unknown facts are asked); and how it does when a person confirms every fact, with the number of corrections that took. The person's answers come from each case's correct facts. It also lists every fact the model filled in wrongly.
+
 ## The evidence
 
 All measured on 16 December 2026 on a laptop: a 4th-generation Intel Core CPU, 16 GB RAM, no usable GPU.
@@ -174,6 +200,29 @@ With 20 questions, one question is 0.05, so small differences are noise. Growing
 
 **The API in Docker:** the image builds in about 1 minute; `/health` reported Qdrant, the index (1,078 pieces) and Ollama ready; port 8000 listened on `127.0.0.1` only.
 
+### The agent
+
+10 invented use cases, `llama3.2:3b` on the laptop CPU, 17 December 2026:
+
+| Measure | Result |
+|---|---|
+| Rules, given the correct facts | 10 of 10 risk classes right |
+| Agent trusting the model's facts | 5 of 10 right; 19 facts filled in wrongly (area 6 times, interacts with people 6 times, automated decisions 3 times, special categories of data 3 times, generates content once); about 7 questions per case |
+| Reading one description | about 10 s (plain form), about 46 s (grounded form, which writes a quote for every fact) |
+
+Every wrong result came from a fact the model filled in confidently and wrongly, not from the rules. Three ways to deal with it, same cases, same model:
+
+| Mode | Right | Questions per case | Wrong facts used without asking | Corrections by the person |
+|---|---|---|---|---|
+| Plain form, trusted | 5 of 10 | 7.0 | 19 | none (wrong facts are never asked) |
+| Plain form, every fact confirmed | 10 of 10 | 11.1 | 0 | 17 |
+| Grounded form, trusted | 9 of 10 | 9.5 | 6 | none |
+| Grounded form, every fact confirmed | 10 of 10 | 11.1 | 0 | 6 |
+
+Grounding cut the wrong facts from 19 to 6 and took trusting mode from 5 to 9 of 10, with fewer questions than confirming everything. With a person confirming, they correct 6 facts instead of 17. The cost is time: the model writes about four times as much, so a read takes 46 s instead of 10 s on the laptop CPU.
+
+The one miss is the instructive part. For the loan model (c05), the model said "yes" to two prohibited practices and backed both with quotes that really are in the description, just not about those practices. The asymmetry rule only guarded "no" answers, so the high-risk system came out as prohibited. Checking that a quote exists is not the same as checking that it supports the answer.
+
 ### Pilot KPIs
 
 What a pilot with a business unit would report. No time savings are claimed until they are measured with real reviewers.
@@ -182,7 +231,7 @@ What a pilot with a business unit would report. No time savings are claimed unti
 |---|---|---|
 | Time to a first draft | Wall-clock time per question or assessment | 36.7 s for one cited answer on a laptop CPU |
 | Retrieval quality | hit@4 on the labelled questions | 0.70 (14 of 20) with `hybrid` |
-| Risk-class accuracy | Share of labelled use cases classified correctly | Not yet (needs the agent) |
+| Risk-class accuracy | Share of labelled use cases classified correctly | Rules with correct facts: 10 of 10. Trusting `llama3.2:3b`: 5 of 10 with the plain form, 9 of 10 with the grounded form. With a person confirming: 10 of 10 |
 | Reviewer time saved | Reviewer minutes per assessment with and without the draft, same cases | Not yet (needs reviewers) |
 | Draft acceptance | Share of drafts accepted without major changes | Not yet |
 | Wrong-but-cited rate | Share of answers whose citation does not support the claim | Not yet (needs a faithfulness check) |
@@ -210,17 +259,22 @@ A tool for compliance questions should not leak data itself, so these are defaul
 - 20 test questions are enough to see patterns, not to rank close results.
 - Qdrant runs without authentication, and the Docker images are not pinned to digests yet.
 - One-shot answers from a 3B model miss exceptions and conditions (see Article 6(3) above).
+- **The AI Act text is the original 2024 publication.** Regulation (EU) 2026/1744 (Digital Omnibus on AI) amended it in 2026, changing application dates and adding prohibited practices; those amendments are not in the index yet, and the agent does not state application dates.
+- The agent asks about four of the prohibited practices in Article 5(1), not all of them, and does not check AI in regulated products (Annex I, Article 6(1)) or general-purpose AI models. Every report lists this.
+- Grounding checks that a quote exists and, for a "no", that it is negative, not that it is about the right fact. In the evaluation this let a loan model through as "prohibited" on real quotes that were about something else.
+- The agent keeps paused assessments in memory: they are lost if the process stops. A persistent checkpointer is the step before it goes into the API.
 
 ## What's next
 
-1. **The agent** (LangGraph): the model fills in a fixed form about the use case, the code applies the rules (Article 5, then Annex III, then the Article 6(3) exception and the profiling rule, then GDPR), targeted searches supply the citations, missing facts become follow-up questions, and nothing is final without human approval. Measured on about 10 invented use cases with known answers.
-2. **Cloud as an option:** Azure OpenAI as a second model, compared with the local one on the same tests; Azure AI Search as a second search backend.
-3. **.NET integration:** a small C# client (Semantic Kernel) that calls the API.
-4. **Trust:** a per-sentence faithfulness check, 40 test questions, pinned images, authentication for Qdrant.
-5. **Later:** serving the model with vLLM on a rented GPU, measured against Ollama.
+1. **The amended AI Act:** parse the consolidated text that includes Regulation (EU) 2026/1744, check the parser against its structure, and update the rules for the new prohibited practices.
+2. **The agent in the API:** start, answer and review endpoints, with a persistent checkpointer so paused assessments survive a restart.
+3. **Cloud as an option:** Azure OpenAI as a second model, compared with the local one on the same tests; Azure AI Search as a second search backend.
+4. **.NET integration:** a small C# client (Semantic Kernel) that calls the API.
+5. **Trust:** a per-sentence faithfulness check, 40 test questions, pinned images, authentication for Qdrant.
+6. **Later:** serving the model with vLLM on a rented GPU, measured against Ollama.
 
 ## Sources and licences
 
-- **Legal texts:** © European Union, [EUR-Lex](https://eur-lex.europa.eu/). Regulation (EU) 2024/1689 (AI Act) and Regulation (EU) 2016/679 (GDPR). Reuse is authorised provided the source is acknowledged, under Commission Decision 2011/833/EU. Only the Official Journal of the European Union is authentic. The texts are not redistributed here.
+- **Legal texts:** © European Union, [EUR-Lex](https://eur-lex.europa.eu/). Regulation (EU) 2024/1689 (AI Act) and Regulation (EU) 2016/679 (GDPR). Reuse is authorised provided the source is acknowledged, under Commission Decision 2011/833/EU. The AI Act was amended by Regulation (EU) 2026/1744; this project uses the original 2024 text for now (see [Known limits](#known-limits)). Only the Official Journal of the European Union is authentic. The texts are not redistributed here.
 - **Model:** Llama 3.2 3B is used under the Llama 3.2 Community License and Acceptable Use Policy. The policy's restriction for people and companies in the EU applies to the multimodal (vision) models, not to the 1B and 3B text models.
 - **Code:** MIT, see [LICENSE](LICENSE).

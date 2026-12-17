@@ -44,3 +44,51 @@ class FakeReranker:
     def scores(self, question, texts):
         q = set(re.findall(r"[a-z]+", question.lower()))
         return [float(len(q & set(re.findall(r"[a-z]+", t.lower())))) for t in texts]
+
+
+def law_chunks():
+    """Small stand-ins for every chunk the rules cite, with the same ids and structure as the real ones."""
+    def c(cid, text, title="T"):
+        law, rest = cid.split(":", 1)
+        name = "AI Act" if law == "ai_act" else "GDPR"
+        return chunk(cid, text, title, citation=f"{name}, {rest}")
+    out = [
+        c("ai_act:art5:p1", "1. The following AI practices shall be prohibited:\n(a) manipulative techniques;\n"
+          "(b) exploiting vulnerabilities;\n(c) social scoring of natural persons;"),
+        c("ai_act:art5:p1:2", "(d) predictive policing;\n(e) untargeted scraping of facial images;"),
+        c("ai_act:art5:p1:3", "(f) inferring emotions of a natural person in the areas of workplace and "
+          "education institutions;\n(g) biometric categorisation;\n(h) real-time remote biometric identification;"),
+        c("ai_act:art6:p3", "3. By derogation from paragraph 2, an AI system referred to in Annex III shall not be "
+          "considered to be high-risk where it does not pose a significant risk.\nNotwithstanding the first "
+          "subparagraph, an AI system shall always be considered to be high-risk where the AI system performs "
+          "profiling of natural persons."),
+        c("ai_act:art6:p4", "4. A provider who considers that an AI system is not high-risk shall document its "
+          "assessment."),
+        c("ai_act:art16", "Providers of high-risk AI systems shall: (a) ensure compliance;"),
+        c("ai_act:art26:p1", "1. Deployers of high-risk AI systems shall use them in accordance with instructions."),
+        c("ai_act:art4", "Providers and deployers of AI systems shall take measures to ensure AI literacy."),
+        c("gdpr:art6:p1", "1. Processing shall be lawful only if at least one of the following applies:"),
+        c("gdpr:art9:p1", "1. Processing of special categories of personal data shall be prohibited."),
+        c("gdpr:art22:p1", "1. The data subject shall have the right not to be subject to a decision based solely "
+          "on automated processing."),
+        c("gdpr:art35:p1", "1. The controller shall carry out a data protection impact assessment."),
+        c("gdpr:art35:p3", "3. A data protection impact assessment shall in particular be required in the case of:"),
+    ]
+    annex = {
+        1: "Biometrics: remote biometric identification systems, emotion recognition systems.",
+        2: "Critical infrastructure: safety components in road traffic, water, gas, heating and electricity.",
+        3: "Education and vocational training: admission, evaluate learning outcomes, steer the learning process.",
+        4: "Employment: recruitment or selection of natural persons, analyse and filter job applications, "
+           "evaluate candidates, decisions on promotion and termination.",
+        5: "Essential private and public services: evaluate the creditworthiness of natural persons, "
+           "credit score, risk assessment and pricing in life and health insurance.",
+        6: "Law enforcement: polygraphs, reliability of evidence.",
+        7: "Migration, asylum and border control management.",
+        8: "Administration of justice and democratic processes.",
+    }
+    for n, text in annex.items():
+        item = c(f"ai_act:annexIII:p{n}", f"{n}. {text}")
+        item.update(kind="annex", number="III")
+        out.append(item)
+    out += [c(f"ai_act:art50:p{n}", f"{n}. Transparency paragraph {n}.") for n in range(1, 5)]
+    return out

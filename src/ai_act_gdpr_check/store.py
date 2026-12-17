@@ -79,22 +79,34 @@ class Store:
             ])
         return self.count()
 
-    def search(self, question: str, k: int, mode: str = "hybrid", candidates: int = 20) -> list[Hit]:
+    def get(self, chunk_id: str) -> dict | None:
+        """One chunk by its exact id (no search): used for citations the rules already know."""
+        if not self.exists():
+            raise CollectionMissing(f"collection {self.collection} not found; run 'aicheck index' first")
+        points = self.client.retrieve(self.collection, ids=[point_id(chunk_id)], with_payload=True)
+        return points[0].payload if points else None
+
+    def search(self, question: str, k: int, mode: str = "hybrid", candidates: int = 20,
+               where: dict | None = None) -> list[Hit]:
+        """where: exact payload matches, e.g. {"kind": "annex", "number": "III"} to search one annex."""
         if mode not in MODES:
             raise ConfigError(f"unknown search mode {mode!r}; choose one of: {', '.join(MODES)}")
         if not self.exists():
             raise CollectionMissing(f"collection {self.collection} not found; run 'aicheck index' first")
         ids, vals = bm25.query_vector(question)
         sparse = qm.SparseVector(indices=ids, values=vals)
+        flt = qm.Filter(must=[qm.FieldCondition(key=key, match=qm.MatchValue(value=value))
+                              for key, value in where.items()]) if where else None
         if mode == "bm25":
-            res = self.client.query_points(self.collection, query=sparse, using="bm25", limit=k, with_payload=True)
+            res = self.client.query_points(self.collection, query=sparse, using="bm25", limit=k,
+                                           with_payload=True, query_filter=flt)
         elif mode == "dense":
             res = self.client.query_points(self.collection, query=self.embedder.embed_query(question),
-                                           using="dense", limit=k, with_payload=True)
+                                           using="dense", limit=k, with_payload=True, query_filter=flt)
         else:
             n = max(candidates, k)
             res = self.client.query_points(
                 self.collection, limit=k, with_payload=True, query=qm.FusionQuery(fusion=qm.Fusion.RRF),
-                prefetch=[qm.Prefetch(query=self.embedder.embed_query(question), using="dense", limit=n),
-                          qm.Prefetch(query=sparse, using="bm25", limit=n)])
+                prefetch=[qm.Prefetch(query=self.embedder.embed_query(question), using="dense", limit=n, filter=flt),
+                          qm.Prefetch(query=sparse, using="bm25", limit=n, filter=flt)])
         return [Hit(p.payload, p.score) for p in res.points]

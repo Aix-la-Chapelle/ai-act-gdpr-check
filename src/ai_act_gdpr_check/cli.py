@@ -1,4 +1,4 @@
-"""Command line: aicheck fetch | parse | index | search | eval | ask."""
+"""Command line: aicheck fetch | parse | index | search | eval | ask | assess | assess-eval | serve."""
 
 from __future__ import annotations
 
@@ -18,6 +18,7 @@ from .parse import ParseError, parse
 from .sources import SOURCES
 
 QUESTIONS = Path(__file__).resolve().parents[2] / "eval" / "retrieval_questions.json"
+USE_CASES = Path(__file__).resolve().parents[2] / "eval" / "use_cases.json"
 
 
 def make_embedder(key: str):
@@ -221,6 +222,142 @@ def service_hint(exc: Exception) -> str | None:
     return None
 
 
+def assessment_store(settings: Settings):
+    """The index: exact citations, and the Annex III search that cross-checks the model's area."""
+    return open_store(settings, settings.embedder)
+
+
+def make_extractor(settings: Settings, grounded: bool = True):
+    """Replaced in tests; asks the local model otherwise. grounded=False is the plain form (for comparison)."""
+    from .agent import grounded_extractor, ollama_extractor
+
+    make = grounded_extractor if grounded else ollama_extractor
+    return make(settings.ollama_url, settings.ollama_model)
+
+
+def ask_person(question: dict) -> str:
+    fact, text, suggested = question["fact"], question["question"], question.get("suggested")
+    hint = {"role": "provider/deployer", "area": "area name or none"}.get(fact, "yes/no/unknown")
+    if suggested is not None:
+        hint += f"; the model suggests '{suggested}', press Enter to accept"
+    extra = ""
+    if question.get("evidence"):
+        extra += f"\n    model's evidence: \"{question['evidence']}\""
+    if question.get("hint"):
+        extra += f"\n    {question['hint']}"
+    raw = input(f"  {text}{extra}\n  [{hint}] > ").strip().lower()
+    if raw == "":
+        return "" if suggested is not None else "unknown"
+    return {"y": "yes", "n": "no", "u": "unknown"}.get(raw, raw)
+
+
+def wait_for_ollama(url: str, seconds: int = 60) -> None:
+    """Right after 'docker compose up' Ollama needs a moment; wait instead of failing."""
+    import httpx
+
+    deadline = time.monotonic() + seconds
+    while True:
+        try:
+            httpx.get(f"{url}/api/tags", timeout=3).raise_for_status()
+            return
+        except httpx.HTTPError:
+            if time.monotonic() > deadline:
+                raise
+            time.sleep(2)
+
+
+def cmd_assess(settings: Settings, description: str) -> int:
+    import uuid
+
+    from langgraph.types import Command
+
+    from .agent import build, run_to_pause, to_json
+
+    store = assessment_store(settings)
+    graph = build(make_extractor(settings), store, area_check=True)
+    thread = datetime.now().strftime("%Y%m%d-%H%M%S-") + uuid.uuid4().hex[:6]
+    config = {"configurable": {"thread_id": thread}}
+    wait_for_ollama(settings.ollama_url)
+    print(f"Reading the description with {settings.ollama_model} (on a laptop CPU this can take a minute)...")
+    step = run_to_pause(graph, thread, {"description": description, "model": settings.ollama_model})
+    while "pause" in step:
+        pause = step["pause"]
+        if "questions" in pause:
+            print(f"\n{len(pause['questions'])} question(s). Confirm the model's suggestions or correct them; "
+                  f"press Enter on a question without a suggestion for 'unknown':")
+            resume = {q["fact"]: ask_person(q) for q in pause["questions"]}
+        else:
+            print("\n" + pause["report"])
+            ok = input("Approve this draft as the reviewer? [y/N] > ").strip().lower() == "y"
+            note = input("Reviewer note (optional) > ").strip()
+            resume = {"approved": ok, "note": note}
+        result = graph.invoke(Command(resume=resume), config)
+        pending = result.get("__interrupt__")
+        step = {"pause": pending[0].value} if pending else {"done": result}
+    state = step["done"]
+    out = Path("out") / "assessments"
+    out.mkdir(parents=True, exist_ok=True)
+    status = "APPROVED" if state["review"]["approved"] else "NOT APPROVED"
+    report = state["report"].replace("(DRAFT for human review, not legal advice)",
+                                     f"({status} by reviewer; not legal advice)")
+    if state["review"]["note"]:
+        report += f"\n**Reviewer note:** {state['review']['note']}\n"
+    (out / f"{thread}.md").write_text(report, encoding="utf-8")
+    (out / f"{thread}.json").write_text(to_json(state), encoding="utf-8")
+    print(f"\n{status}. Saved: {out / (thread + '.md')} and .json (ignored by git)")
+    return 0
+
+
+def cmd_assess_eval(settings: Settings) -> int:
+    from .assess_eval import end_to_end, load_cases, rules_only
+
+    cases = load_cases(USE_CASES)
+    rules = rules_only(cases)
+    ok = sum(r["got"] == r["expected"] for r in rules)
+    print(f"Rules with the correct facts: {ok} of {len(rules)} risk classes right")
+    for r in rules:
+        if r["got"] != r["expected"]:
+            print(f"   RULES WRONG {r['id']}: expected {r['expected']}, got {r['got']}")
+    from .assess_eval import cached
+
+    wait_for_ollama(settings.ollama_url)
+    store = assessment_store(settings)
+    plain, grounded = cached(make_extractor(settings, grounded=False)), cached(make_extractor(settings))
+    modes = [("plain_trusted", "plain form, trusted", plain, False, False),
+             ("grounded_trusted", "grounded (quotes, asymmetry, area by search), trusted", grounded, False, True),
+             ("grounded_confirmed", "grounded, every fact confirmed by a person", grounded, True, True)]
+    results = {}
+    for key, mode, extractor, confirm, area_check in modes:
+        print(f"\nEnd to end with {settings.ollama_model}, {mode} (a person answers from the case facts):")
+        rows = end_to_end(cases, extractor, store, confirm=confirm, area_check=area_check, label=key)
+        results[key] = rows
+        print(f"{'case':5} {'expected':40} {'got':40} {'asked':>5} {'fixed':>5} {'wrong':>5}")
+        for r in rows:
+            mark = "" if r["got"] == r["expected"] else "  <- wrong"
+            print(f"{r['id']:5} {r['expected']:40} {r['got']:40} {r['questions']:>5} {len(r['corrections']):>5} "
+                  f"{len(r['facts_wrong']):>5}{mark}")
+        n = len(rows)
+        print(f"Risk class right: {sum(r['got'] == r['expected'] for r in rows)} of {n}. "
+              f"Questions: {sum(r['questions'] for r in rows) / n:.1f} per case. "
+              f"Corrections by the person: {sum(len(r['corrections']) for r in rows)}.")
+    print()
+    for key, mode, *_ in modes[:2]:
+        rows = results[key]
+        wrong: dict = {}
+        for r in rows:
+            for name in r["facts_wrong"]:
+                wrong[name] = wrong.get(name, 0) + 1
+        print(f"Wrong facts used without asking, {mode}: {sum(wrong.values())} "
+              f"({', '.join(f'{k} {v}x' for k, v in sorted(wrong.items(), key=lambda x: -x[1])) or 'none'}). "
+              f"Reading one description: {sum(r['extract_seconds'] for r in rows) / len(rows):.0f} s.")
+    out = Path("out") / "eval"
+    out.mkdir(parents=True, exist_ok=True)
+    path = out / f"{datetime.now().strftime('%Y-%m-%d_%H%M')}_assess_{settings.ollama_model.replace(':', '-')}.json"
+    path.write_text(json.dumps({"model": settings.ollama_model, "rules": rules, **results}, indent=2))
+    print(f"details: {path}")
+    return 0
+
+
 def main(argv: list[str] | None = None) -> int:
     load_dotenv()
     ap = argparse.ArgumentParser(prog="aicheck", description=__doc__)
@@ -238,6 +375,9 @@ def main(argv: list[str] | None = None) -> int:
         p.add_argument("--strategy", help="dense, bm25, hybrid or hybrid+rerank")
         p.add_argument("--reranker")
         p.add_argument("-k", type=int)
+    p = sub.add_parser("assess", help="check an AI use case step by step (agent with questions and review)")
+    p.add_argument("description", help="the use case in a few sentences; invented or anonymised")
+    sub.add_parser("assess-eval", help="measure the agent on eval/use_cases.json")
     p = sub.add_parser("serve", help="run the HTTP API (FastAPI)")
     p.add_argument("--host", default="127.0.0.1", help="default: this computer only")
     p.add_argument("--port", type=int, default=8000)
@@ -259,6 +399,10 @@ def main(argv: list[str] | None = None) -> int:
             settings = replace(settings, reranker=args.reranker)
         embedders = (getattr(args, "embedder", None) or settings.embedder).split(",")
         k = getattr(args, "k", None) or settings.top_k
+        if args.cmd == "assess":
+            return cmd_assess(settings, args.description)
+        if args.cmd == "assess-eval":
+            return cmd_assess_eval(settings)
         if args.cmd == "serve":
             return cmd_serve(args.host, args.port)
         if args.cmd == "index":

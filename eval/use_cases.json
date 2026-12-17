@@ -1,0 +1,55 @@
+{
+  "description": "Invented AI use cases with the facts a careful reviewer would establish and the expected AI Act risk class under the original text of Regulation (EU) 2024/1689. 'facts' answers every question the agent may ask; facts left out are 'unknown'.",
+  "cases": [
+    {
+      "id": "c01", "expected": "high-risk",
+      "description": "Our HR department wants to buy a tool that reads incoming CVs, scores every applicant and ranks them, so recruiters only look at the top 20. Recruiters make the final decision.",
+      "facts": {"role": "deployer", "area": "employment", "emotion_recognition_at_work_or_school": "no", "social_scoring": "no", "manipulation_or_exploiting_vulnerabilities": "no", "realtime_biometric_id_for_law_enforcement": "no", "profiling": "yes", "only_narrow_or_preparatory_task": "no", "interacts_with_people": "no", "generates_synthetic_content": "no", "personal_data": "yes", "special_category_data": "no", "solely_automated_decision_with_legal_effect": "no"}
+    },
+    {
+      "id": "c02", "expected": "transparency obligations",
+      "description": "Customer service wants to buy a chatbot for our website that answers questions about our products and opening hours. It does not use customer accounts or store conversations.",
+      "facts": {"role": "deployer", "area": "none", "emotion_recognition_at_work_or_school": "no", "social_scoring": "no", "manipulation_or_exploiting_vulnerabilities": "no", "realtime_biometric_id_for_law_enforcement": "no", "profiling": "no", "only_narrow_or_preparatory_task": "no", "interacts_with_people": "yes", "generates_synthetic_content": "yes", "personal_data": "no", "special_category_data": "no", "solely_automated_decision_with_legal_effect": "no"}
+    },
+    {
+      "id": "c03", "expected": "prohibited",
+      "description": "We want to use the webcams in our call centre to detect agents' emotions during calls, so team leads can coach agents who seem stressed or unfriendly.",
+      "facts": {"role": "deployer", "area": "employment", "emotion_recognition_at_work_or_school": "yes", "social_scoring": "no", "manipulation_or_exploiting_vulnerabilities": "no", "realtime_biometric_id_for_law_enforcement": "no", "profiling": "yes", "only_narrow_or_preparatory_task": "no", "interacts_with_people": "no", "generates_synthetic_content": "no", "personal_data": "yes", "special_category_data": "yes", "solely_automated_decision_with_legal_effect": "no"}
+    },
+    {
+      "id": "c04", "expected": "minimal",
+      "description": "Our support team wants to build an AI that sorts incoming support tickets by topic and routes them to the right team. It does not reply to customers.",
+      "facts": {"role": "provider", "area": "none", "emotion_recognition_at_work_or_school": "no", "social_scoring": "no", "manipulation_or_exploiting_vulnerabilities": "no", "realtime_biometric_id_for_law_enforcement": "no", "profiling": "no", "only_narrow_or_preparatory_task": "yes", "interacts_with_people": "no", "generates_synthetic_content": "no", "personal_data": "yes", "special_category_data": "no", "solely_automated_decision_with_legal_effect": "no"}
+    },
+    {
+      "id": "c05", "expected": "high-risk",
+      "description": "Our bank wants to develop a model that predicts whether consumers will repay a loan and automatically rejects applications below a score.",
+      "facts": {"role": "provider", "area": "essential_services", "emotion_recognition_at_work_or_school": "no", "social_scoring": "no", "manipulation_or_exploiting_vulnerabilities": "no", "realtime_biometric_id_for_law_enforcement": "no", "profiling": "yes", "only_narrow_or_preparatory_task": "no", "interacts_with_people": "no", "generates_synthetic_content": "no", "personal_data": "yes", "special_category_data": "no", "solely_automated_decision_with_legal_effect": "yes"}
+    },
+    {
+      "id": "c06", "expected": "high-risk",
+      "description": "A university wants to buy an AI system that grades written exams and assigns the final mark to each student.",
+      "facts": {"role": "deployer", "area": "education", "emotion_recognition_at_work_or_school": "no", "social_scoring": "no", "manipulation_or_exploiting_vulnerabilities": "no", "realtime_biometric_id_for_law_enforcement": "no", "profiling": "yes", "only_narrow_or_preparatory_task": "no", "interacts_with_people": "no", "generates_synthetic_content": "no", "personal_data": "yes", "special_category_data": "no", "solely_automated_decision_with_legal_effect": "yes"}
+    },
+    {
+      "id": "c07", "expected": "transparency obligations",
+      "description": "We are developing a feature in our app that lets customers create product images from a text prompt.",
+      "facts": {"role": "provider", "area": "none", "emotion_recognition_at_work_or_school": "no", "social_scoring": "no", "manipulation_or_exploiting_vulnerabilities": "no", "realtime_biometric_id_for_law_enforcement": "no", "profiling": "no", "only_narrow_or_preparatory_task": "no", "interacts_with_people": "yes", "generates_synthetic_content": "yes", "personal_data": "no", "special_category_data": "no", "solely_automated_decision_with_legal_effect": "no"}
+    },
+    {
+      "id": "c08", "expected": "minimal",
+      "description": "Our factory wants to develop a model that predicts machine failures from vibration and temperature sensor data. No data about people is used.",
+      "facts": {"role": "provider", "area": "none", "emotion_recognition_at_work_or_school": "no", "social_scoring": "no", "manipulation_or_exploiting_vulnerabilities": "no", "realtime_biometric_id_for_law_enforcement": "no", "profiling": "no", "only_narrow_or_preparatory_task": "no", "interacts_with_people": "no", "generates_synthetic_content": "no", "personal_data": "no", "special_category_data": "no", "solely_automated_decision_with_legal_effect": "no"}
+    },
+    {
+      "id": "c09", "expected": "prohibited",
+      "description": "A city wants to score its residents by their behaviour, such as paying fees on time, volunteering and complaints from neighbours, and give high scorers faster access to public services.",
+      "facts": {"role": "deployer", "area": "essential_services", "emotion_recognition_at_work_or_school": "no", "social_scoring": "yes", "manipulation_or_exploiting_vulnerabilities": "no", "realtime_biometric_id_for_law_enforcement": "no", "profiling": "yes", "only_narrow_or_preparatory_task": "no", "interacts_with_people": "no", "generates_synthetic_content": "no", "personal_data": "yes", "special_category_data": "no", "solely_automated_decision_with_legal_effect": "yes"}
+    },
+    {
+      "id": "c10", "expected": "not high-risk (Article 6(3) exception)",
+      "description": "HR wants a tool that copies name, education and work history from CVs into our applicant system. It does not rank, score or filter applicants; recruiters do all the assessment.",
+      "facts": {"role": "deployer", "area": "employment", "emotion_recognition_at_work_or_school": "no", "social_scoring": "no", "manipulation_or_exploiting_vulnerabilities": "no", "realtime_biometric_id_for_law_enforcement": "no", "profiling": "no", "only_narrow_or_preparatory_task": "yes", "interacts_with_people": "no", "generates_synthetic_content": "no", "personal_data": "yes", "special_category_data": "no", "solely_automated_decision_with_legal_effect": "no"}
+    }
+  ]
+}
