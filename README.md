@@ -11,7 +11,7 @@ Ask a question about the **EU AI Act** or the **GDPR** and get an answer drawn o
 | Does retrieval find the right article? | Among the 4 sources the model sees: 14 of 20 test questions (hybrid search, best of 5 models × 4 strategies) |
 | Can a small model classify an AI use case on its own? | No: trusting its facts gave 5 of 10 correct risk classes |
 | What fixed it? | Code-checked evidence quotes, search cross-checks and one targeted human question: **10 of 10**, with fewer questions than a person checking every fact |
-| Is it safe to run? | Local by default, no telemetry, no secrets in the repo, non-root container, 107 tests without network access, CI on every push |
+| Does it keep data private and secure? | Local by default, no telemetry, no secrets in the repo, non-root container, 107 tests without network access, CI on every push |
 
 ## Why I built this
 
