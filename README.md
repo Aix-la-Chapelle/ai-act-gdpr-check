@@ -218,10 +218,11 @@ Every wrong result came from a fact the model filled in confidently and wrongly,
 | Plain form, every fact confirmed | 10 of 10 | 11.1 | 0 | 17 |
 | Grounded form, trusted | 9 of 10 | 9.5 | 6 | none |
 | Grounded form, every fact confirmed | 10 of 10 | 11.1 | 0 | 6 |
+| **Grounded form, trusted, prohibited "yes" confirmed (0.4.1)** | **10 of 10** | **9.9** | **4 (none changed a result)** | **2** |
 
 Grounding cut the wrong facts from 19 to 6 and took trusting mode from 5 to 9 of 10, with fewer questions than confirming everything. With a person confirming, they correct 6 facts instead of 17. The cost is time: the model writes about four times as much, so a read takes 46 s instead of 10 s on the laptop CPU.
 
-The one miss is the instructive part. For the loan model (c05), the model said "yes" to two prohibited practices and backed both with quotes that really are in the description, just not about those practices. The asymmetry rule only guarded "no" answers, so the high-risk system came out as prohibited. Checking that a quote exists is not the same as checking that it supports the answer. Version 0.4.1 therefore always asks a person about a "yes" to a prohibited practice: such a "yes" decides the whole result on its own and is rare, so one targeted question is cheap. The other facts stay trusted.
+The one miss is the instructive part. For the loan model (c05), the model said "yes" to two prohibited practices and backed both with quotes that really are in the description, just not about those practices. The asymmetry rule only guarded "no" answers, so the high-risk system came out as prohibited. Checking that a quote exists is not the same as checking that it supports the answer. Version 0.4.1 therefore always asks a person about a "yes" to a prohibited practice: such a "yes" decides the whole result on its own and is rare, so one targeted question is cheap. The other facts stay trusted. Measured again: 10 of 10, with 9.9 questions per case and 2 corrections, compared with 11.1 questions and 6 corrections when a person confirms everything.
 
 ### Pilot KPIs
 
@@ -231,7 +232,7 @@ What a pilot with a business unit would report. No time savings are claimed unti
 |---|---|---|
 | Time to a first draft | Wall-clock time per question or assessment | 36.7 s for one cited answer on a laptop CPU |
 | Retrieval quality | hit@4 on the labelled questions | 0.70 (14 of 20) with `hybrid` |
-| Risk-class accuracy | Share of labelled use cases classified correctly | Rules with correct facts: 10 of 10. Trusting `llama3.2:3b`: 5 of 10 with the plain form, 9 of 10 with the grounded form. With a person confirming: 10 of 10 |
+| Risk-class accuracy | Share of labelled use cases classified correctly | Rules with correct facts: 10 of 10. Trusting `llama3.2:3b`: 5 of 10 with the plain form, 9 of 10 with the grounded form, 10 of 10 when a prohibited "yes" is also confirmed. With a person confirming: 10 of 10 |
 | Reviewer time saved | Reviewer minutes per assessment with and without the draft, same cases | Not yet (needs reviewers) |
 | Draft acceptance | Share of drafts accepted without major changes | Not yet |
 | Wrong-but-cited rate | Share of answers whose citation does not support the claim | Not yet (needs a faithfulness check) |
