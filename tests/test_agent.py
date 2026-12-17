@@ -151,7 +151,9 @@ def perfect(d):
 
 def test_end_to_end_with_perfect_extraction(store):
     trusted = end_to_end(CASES, perfect, store, confirm=False)
-    assert all(r["got"] == r["expected"] and r["questions"] == 0 and r["facts_wrong"] == [] for r in trusted)
+    assert all(r["got"] == r["expected"] and r["facts_wrong"] == [] for r in trusted)
+    # only a "yes" to a prohibited practice is asked when trusting: one question per prohibited case
+    assert all(r["questions"] == (1 if r["expected"] == "prohibited" else 0) for r in trusted)
     confirmed = end_to_end(CASES, perfect, store, confirm=True)
     assert all(r["got"] == r["expected"] and r["questions"] > 0 and r["corrections"] == [] for r in confirmed)
 
@@ -275,3 +277,12 @@ def test_area_search_finds_the_matching_annex_point(store):
 
     assert area_by_search(store, "We want to analyse and filter job applications and rank candidates.") == "employment"
     assert area_by_search(store, "A model that predicts the creditworthiness of consumers.") == "essential_services"
+
+
+def test_a_prohibited_yes_is_always_asked_even_when_trusting():
+    from ai_act_gdpr_check.agent import to_ask
+
+    f = Facts(role="deployer", social_scoring="yes")
+    assert "social_scoring" in to_ask(f, {"social_scoring": "model"}, confirm=False)
+    assert "social_scoring" not in to_ask(f, {"social_scoring": "model, confirmed"}, confirm=False)
+    assert "role" not in to_ask(f, {"role": "model"}, confirm=False)  # other trusted facts are not asked

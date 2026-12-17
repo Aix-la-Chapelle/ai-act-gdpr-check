@@ -23,7 +23,7 @@ from langgraph.graph import END, START, StateGraph
 from langgraph.types import interrupt
 
 from . import __version__
-from .facts import QUESTIONS, Facts, relevant, valid_answer
+from .facts import PROHIBITED_FIELDS, QUESTIONS, Facts, relevant, valid_answer
 from .grounding import Extraction, area_by_search, cross_check_area, ground, schema
 from .rules import Assessment, Ref, assess
 
@@ -132,10 +132,16 @@ def resolve(store, ref: Ref) -> dict:
             "url": "", "found": False}
 
 
+def decisive(facts: Facts, name: str) -> bool:
+    """A "yes" to a prohibited practice decides the whole result on its own, so a person always confirms it."""
+    return name in PROHIBITED_FIELDS and getattr(facts, name) == "yes"
+
+
 def to_ask(facts: Facts, source: dict, confirm: bool) -> list[str]:
-    """Facts the rules depend on that are unknown, or (when confirming) only suggested by the model."""
+    """Facts the rules depend on that are unknown, or only suggested by the model when confirming or decisive."""
     return [n for n in relevant(facts)
-            if getattr(facts, n) == "unknown" or (confirm and source.get(n) == "model")]
+            if getattr(facts, n) == "unknown"
+            or (source.get(n) == "model" and (confirm or decisive(facts, n)))]
 
 
 def build(extractor: Extractor, store, checkpointer=None, confirm: bool = True, area_check: bool = False):

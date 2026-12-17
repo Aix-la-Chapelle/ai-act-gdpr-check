@@ -10,7 +10,7 @@ Before writing any code, I asked a small local model a simple question: *"In two
 
 That is the problem in a nutshell. When a department wants to use an AI tool ("HR wants an AI to pre-screen job applications"), someone has to check it against the AI Act and the GDPR. That check needs the current text and exact references, not a confident summary from memory. So in this project the model may answer only from articles it has just retrieved, it must cite them, and the code checks those citations. If nothing relevant is found, the model is not asked at all.
 
-## Where it stands (version 0.4.0)
+## Where it stands (version 0.4.1)
 
 **Works today**
 
@@ -221,7 +221,7 @@ Every wrong result came from a fact the model filled in confidently and wrongly,
 
 Grounding cut the wrong facts from 19 to 6 and took trusting mode from 5 to 9 of 10, with fewer questions than confirming everything. With a person confirming, they correct 6 facts instead of 17. The cost is time: the model writes about four times as much, so a read takes 46 s instead of 10 s on the laptop CPU.
 
-The one miss is the instructive part. For the loan model (c05), the model said "yes" to two prohibited practices and backed both with quotes that really are in the description, just not about those practices. The asymmetry rule only guarded "no" answers, so the high-risk system came out as prohibited. Checking that a quote exists is not the same as checking that it supports the answer.
+The one miss is the instructive part. For the loan model (c05), the model said "yes" to two prohibited practices and backed both with quotes that really are in the description, just not about those practices. The asymmetry rule only guarded "no" answers, so the high-risk system came out as prohibited. Checking that a quote exists is not the same as checking that it supports the answer. Version 0.4.1 therefore always asks a person about a "yes" to a prohibited practice: such a "yes" decides the whole result on its own and is rare, so one targeted question is cheap. The other facts stay trusted.
 
 ### Pilot KPIs
 
