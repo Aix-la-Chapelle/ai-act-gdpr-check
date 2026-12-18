@@ -1,6 +1,8 @@
 # ai-act-gdpr-check
 
-Ask a question about the **EU AI Act** or the **GDPR** and get an answer drawn only from the official texts, with every statement tied to an article you can check. It runs entirely on a laptop. On top of that, an agent takes a proposed AI use case, works through the law step by step, asks when facts are missing, and ends with a cited draft that a human reviewer approves or rejects.
+Checks an AI idea against the **EU AI Act** and the **GDPR**, shows the exact article and lets a person make the final call. You can also just ask a question and get an answer drawn only from the official texts, with its sources. It runs entirely on a laptop. Under the hood: cited RAG and a LangGraph agent that asks when facts are missing and drafts a report for a human reviewer.
+
+*One of three projects with one idea: AI does the work, code sets the limits, a person decides, and I measure whether it works. [1. Make it useful](https://github.com/Aix-la-Chapelle/upfitter-visualizer) · [2. Make it safe](https://github.com/Aix-la-Chapelle/flux-mcp) · **3. Make it allowed***
 
 > **Not legal advice.** Everything this tool produces is a draft for a reviewer, for example from legal, data protection or IT security. Only the texts published in the Official Journal of the European Union are authentic.
 
