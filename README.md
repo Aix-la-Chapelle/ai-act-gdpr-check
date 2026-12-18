@@ -288,6 +288,10 @@ A tool for compliance questions should not leak data itself, so these are defaul
 5. **Trust:** a per-sentence faithfulness check, 40 test questions, pinned images, authentication for Qdrant.
 6. **Later:** serving the model with vLLM on a rented GPU, measured against Ollama.
 
+## Disclaimer
+
+Personal project, not affiliated with or endorsed by the European Union or any company named here. It is not legal advice, and its results can be incomplete or wrong. Have a qualified person check them before you rely on them.
+
 ## Sources and licences
 
 - **Legal texts:** © European Union, [EUR-Lex](https://eur-lex.europa.eu/). Regulation (EU) 2024/1689 (AI Act) and Regulation (EU) 2016/679 (GDPR). Reuse is authorised provided the source is acknowledged, under Commission Decision 2011/833/EU. The AI Act was amended by Regulation (EU) 2026/1744; this project uses the original 2024 text for now (see [Known limits](#known-limits)). Only the Official Journal of the European Union is authentic. The texts are not redistributed here.
