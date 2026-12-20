@@ -8,12 +8,13 @@ Checks an AI idea against the **EU AI Act** and the **GDPR**, shows the exact ar
 
 ## Results at a glance
 
-| Question | Answer, measured on a laptop CPU with a 3B local model |
+| Question | Answer (measured) |
 |---|---|
 | Does retrieval find the right article? | Among the 4 sources the model sees: 14 of 20 test questions (hybrid search, best of 5 models × 4 strategies) |
-| Can a small model classify an AI use case on its own? | No: trusting its facts gave 5 of 10 correct risk classes |
+| Can a small model classify an AI use case on its own? | No: a 3B model on a laptop CPU, trusted, gave 5 of 10 correct risk classes |
 | What fixed it? | Code-checked evidence quotes, search cross-checks and one targeted human question: **10 of 10**, with fewer questions than a person checking every fact |
-| Does it keep data private and secure? | Local by default, no telemetry, no secrets in the repo, non-root container, 107 tests without network access, CI on every push |
+| And a stronger cloud model? | `gpt-4.1-mini` on Azure OpenAI (EU region): 10 of 10 with 2.7 questions per case and about 1 s per read; the whole evaluation cost about 2 cents |
+| Does it keep data private and secure? | Local by default, no telemetry, no secrets in the repo, non-root container, 117 tests without network access, CI on every push |
 
 ## Why I built this
 
@@ -31,14 +32,16 @@ This project is my answer to that problem, built the way I would build it for pr
 4. **Measure before claiming.** Every design choice below was made on labelled data, and every number in this README was measured, including the failures.
 5. **Secure and private by default.** Local services, no telemetry, no data in logs, no secrets or legal texts in the repository.
 
-## Where it stands (version 0.4.1)
+## Where it stands (version 0.5.0)
 
 - Both regulations, taken from EUR-Lex and split into 1,078 citable pieces, one per article paragraph or annex point. The parser checks itself against the known structure of each law.
 - Hybrid search (meaning plus keywords) in a local Qdrant database, chosen by comparing five open embedding models and four search strategies on 20 test questions.
 - Cited answers from a local model (Ollama), with a citation check and a strict refusal rule, from the command line or an HTTP API (FastAPI) in Docker.
 - An agent (LangGraph) that checks an AI use case step by step: prohibited practices, the high-risk list, the exception and its profiling rule, transparency, GDPR. It ends with a cited draft report that a reviewer approves or rejects.
+- The same answers and agent on **Azure OpenAI** as an opt-in alternative to the local model (`AICHECK_LLM=azure`), measured on the same tests.
+- **Telemetry without content:** every model call can be recorded with model, duration, tokens and outcome, never the question or answer, and sent as OpenTelemetry spans (for example to Azure Monitor).
 
-**Next:** the amended AI Act text, the agent in the API, Azure OpenAI as an optional cloud model, and a C# client (Semantic Kernel). See [What's next](#whats-next).
+**Next:** the amended AI Act text, the agent in the API, and a C# client (Semantic Kernel). See [What's next](#whats-next).
 
 ## What I learned
 
@@ -49,6 +52,7 @@ This project is my answer to that problem, built the way I would build it for pr
 - **A small model answering in one go stops at the first fitting source.** Asked whether CV-screening software is high-risk, it cited Annex III, point 4, but ignored the Article 6(3) exception and its profiling rule in the same sources. That is why the legal steps are code.
 - **A small model cannot even be trusted to fill in a form.** Told to answer "unknown" when the description does not say, it still filled in 19 facts wrongly across 10 cases. A wrong fact is worse than an empty one: it skips the question that would have caught it. Having a person confirm every fact fixed the result but cost 11 questions and 17 corrections per run. Requiring evidence quotes checked by code fixed most of it instead, and one targeted question closed the rest (see [The agent](#the-agent)).
 - **Checking that a quote exists is not checking that it supports the answer.** The last miss came from real quotes about the wrong thing. The fix was not more checking everywhere, but a person on the one kind of answer that decides a result alone.
+- **How much checking a model needs depends on the model, so measure it per model.** The small local model needed grounding and a targeted human check to reach 10 of 10. `gpt-4.1-mini` on Azure reached 10 of 10 with the plain form and only 2.7 questions per case; grounding then added questions (5.5 per case) without adding accuracy on these cases. The design stays the same either way: the rules decide, the decisive answers go to a person, and the evaluation shows how much checking each model needs.
 - **A tool about current law has to say which version of the law it uses.** The AI Act was amended in 2026 by Regulation (EU) 2026/1744 (the Digital Omnibus on AI). The texts here are the 2024 publication, so every report states its text basis, and loading the amended text is next.
 
 ## How it works
@@ -156,6 +160,24 @@ aicheck assess-eval
 
 It checks the rules alone with the correct facts, then runs the agent in three modes: the plain form trusted, the grounded form trusted, and the grounded form with every fact confirmed. For each it reports correct risk classes, questions and corrections per case. The person's answers come from each case's correct facts.
 
+**8. Optional: use Azure OpenAI instead of the local model.** Create an Azure OpenAI resource in an EU region, deploy a small model with deployment type *Standard* (processing stays in that region), put the key in a file that only you can read, and add three lines to `.env`:
+
+```bash
+chmod 600 ~/.config/ai-act-gdpr-check/azure-openai.key
+# .env
+AZURE_OPENAI_ENDPOINT=https://<your-resource>.openai.azure.com
+AZURE_OPENAI_DEPLOYMENT=<your-deployment>
+AZURE_OPENAI_API_KEY_FILE=~/.config/ai-act-gdpr-check/azure-openai.key
+```
+
+```bash
+AICHECK_LLM=azure aicheck ask "Is CV screening high-risk?"
+AICHECK_LLM=azure AICHECK_METRICS_FILE=out/metrics.jsonl aicheck assess-eval
+aicheck metrics --file out/metrics.jsonl
+```
+
+`aicheck metrics` summarises every recorded call: count, failures, average and slowest time, tokens, refusals and failed citation checks per model. Only numbers are recorded. Use invented descriptions only with a cloud model.
+
 ## The evidence
 
 Measured on 16 and 17 December 2026 on a laptop: a 4th-generation Intel Core CPU, 16 GB RAM, no usable GPU.
@@ -237,6 +259,20 @@ Grounding cut the wrong facts from 19 to 6 and took trusted mode from 5 to 9 of 
 
 The one miss is the instructive part. For the loan model (c05), the model said "yes" to two prohibited practices and backed both with quotes that really are in the description, just not about those practices. The asymmetry rule only guarded "no" answers, so the high-risk system came out as prohibited. Checking that a quote exists is not the same as checking that it supports the answer. Version 0.4.1 therefore always asks a person about a "yes" to a prohibited practice: such a "yes" decides the whole result on its own and is rare, so one targeted question is cheap. The other facts stay trusted. Measured again: 10 of 10, with 9.9 questions per case and 2 corrections, compared with 11.1 questions and 6 corrections when a person confirms everything.
 
+### The agent on Azure OpenAI
+
+The same 10 cases and modes with `gpt-4.1-mini` (version 2025-04-14) on Azure OpenAI, Standard deployment in Sweden Central, measured on 20 December 2026:
+
+| Mode | Right | Questions per case | Wrong facts used without asking | Corrections by the person | Reading one description |
+|---|---|---|---|---|---|
+| Plain form, trusted | 10 of 10 | 2.7 | 2 (none changed a result) | 2 | 1.2 s |
+| Grounded form, trusted | 10 of 10 | 5.5 | 3 (none changed a result) | 2 | 3.3 s |
+| Grounded form, every fact confirmed | 10 of 10 | 11.1 | 0 | 2 | 3.3 s |
+
+Both corrections were the same kind as the local model's last miss: a "yes" to a prohibited practice (social scoring) for a system that does not do it. The rule from 0.4.1 sent both to a person, so neither reached a result. The whole evaluation used about 18,500 input and 4,700 output tokens, roughly 2 US cents at Azure's list price.
+
+So with a stronger model, the grounded form mainly costs questions and time here. It still records the quote behind every fact, which a reviewer can use, but on these 10 cases the plain form plus the targeted check on decisive answers was enough.
+
 ### Pilot KPIs
 
 What a pilot with a business unit would report. No time savings are claimed until they are measured with real reviewers.
@@ -245,7 +281,7 @@ What a pilot with a business unit would report. No time savings are claimed unti
 |---|---|---|
 | Time to a first draft | Wall-clock time per question or assessment | 36.7 s for one cited answer on a laptop CPU |
 | Retrieval quality | hit@4 on the labelled questions | 0.70 (14 of 20) with `hybrid` |
-| Risk-class accuracy | Share of labelled use cases classified correctly | Rules with correct facts: 10 of 10. Trusting `llama3.2:3b`: 5 of 10 with the plain form, 9 of 10 with the grounded form, 10 of 10 when a prohibited "yes" is also confirmed. With a person confirming: 10 of 10 |
+| Risk-class accuracy | Share of labelled use cases classified correctly | Rules with correct facts: 10 of 10. Trusting `llama3.2:3b`: 5 of 10 with the plain form, 9 of 10 with the grounded form, 10 of 10 when a prohibited "yes" is also confirmed. `gpt-4.1-mini` on Azure: 10 of 10 in every mode |
 | Reviewer time saved | Reviewer minutes per assessment with and without the draft, same cases | Not yet (needs reviewers) |
 | Draft acceptance | Share of drafts accepted without major changes | Not yet |
 | Wrong-but-cited rate | Share of answers whose citation does not support the claim | Not yet (needs a faithfulness check) |
@@ -264,6 +300,8 @@ A tool for compliance questions should not leak data itself, so these are defaul
 - **The container runs as a non-root user**, and the image contains no data, keys or tests.
 - **No legal texts or derived data in the repository.** Everyone gets the texts from EUR-Lex; `data/` is ignored by git.
 - **Tests never use the network.** Any real network access in a test fails it.
+- **Cloud is opt-in and kept narrow.** Azure OpenAI is used only with `AICHECK_LLM=azure`; the endpoint must be `https`; the key is read from a `chmod 600` file (never from `.env` or a variable) and never appears in errors or logs. The measured deployment is in an EU region with deployment type *Standard*, so processing stays in that region.
+- **Telemetry without content.** Recorded metrics and OpenTelemetry spans contain model, timing, token counts and outcomes only, never questions, answers or descriptions.
 - **Use only invented examples** when trying the tool, especially with a cloud model.
 
 ## Known limits
@@ -276,16 +314,18 @@ A tool for compliance questions should not leak data itself, so these are defaul
 - **The AI Act text is the original 2024 publication.** Regulation (EU) 2026/1744 (Digital Omnibus on AI) amended it in 2026, changing application dates and adding prohibited practices; those amendments are not in the index yet, and the agent does not state application dates.
 - The agent asks about four of the prohibited practices in Article 5(1), not all of them, and does not check AI in regulated products (Annex I, Article 6(1)) or general-purpose AI models. Every report lists this.
 - Grounding checks that a quote exists and, for a "no", that it is negative, not that it is about the right fact. A person now confirms every prohibited "yes", but 4 wrong facts were still used without asking in the evaluation (none changed a result).
-- 10 use cases show the pattern, not a reliable rate; the set needs to grow.
+- 10 use cases show the pattern, not a reliable rate; the set needs to grow. On these cases `gpt-4.1-mini` made no mistake that changed a result, which says more about the size of the set than about the model.
+- `gpt-4.1-mini` version 2025-04-14 is marked *Legacy* by Azure and retires in April 2027; the comparison has to be repeated with its successor.
+- The HTTP API still uses the local model only; Azure OpenAI is available from the command line.
 - The agent keeps paused assessments in memory: they are lost if the process stops. A persistent checkpointer is the step before it goes into the API.
 
 ## What's next
 
 1. **The amended AI Act:** parse the consolidated text that includes Regulation (EU) 2026/1744, check the parser against its structure, and update the rules for the new prohibited practices.
 2. **The agent in the API:** start, answer and review endpoints, with a persistent checkpointer so paused assessments survive a restart.
-3. **Cloud as an option:** Azure OpenAI as a second model, compared with the local one on the same tests; Azure AI Search as a second search backend.
+3. **More of Azure:** Azure OpenAI in the HTTP API, Azure AI Search as a second search backend, and the Azure setup as infrastructure as code (Bicep).
 4. **.NET integration:** a small C# client (Semantic Kernel) that calls the API.
-5. **Trust:** a per-sentence faithfulness check, 40 test questions, pinned images, authentication for Qdrant.
+5. **Trust:** a per-sentence faithfulness check, 40 test cases, pinned images, authentication for Qdrant.
 6. **Later:** serving the model with vLLM on a rented GPU, measured against Ollama.
 
 ## Disclaimer

@@ -60,23 +60,21 @@ class State(TypedDict, total=False):
 Extractor = Callable[[str], "Facts | Extraction"]
 
 
-def ollama_extractor(ollama_url: str, model: str, client: httpx.Client | None = None) -> Extractor:
-    """Fill the facts form with a local model, using Ollama's structured output (a JSON schema)."""
-    http = client or httpx.Client(timeout=600)
-
+def chat_extractor(chat) -> Extractor:
+    """Fill the facts form with any chat model (llm.py), as structured output against a JSON schema."""
     def extract(description: str) -> Facts:
-        resp = http.post(f"{ollama_url}/api/chat", json={
-            "model": model, "stream": False, "options": {"temperature": 0},
-            "format": Facts.model_json_schema(),
-            "messages": [{"role": "system", "content": EXTRACT_SYSTEM},
-                         {"role": "user", "content": description}],
-        })
-        resp.raise_for_status()
+        reply = chat.chat(EXTRACT_SYSTEM, description, Facts.model_json_schema())
         try:
-            return Facts.model_validate_json(resp.json()["message"]["content"])
+            return Facts.model_validate_json(reply.text)
         except ValueError:
             return Facts()  # unusable answer: everything stays unknown and is asked
     return extract
+
+
+def ollama_extractor(ollama_url: str, model: str, client: httpx.Client | None = None) -> Extractor:
+    from .llm import OllamaChat
+
+    return chat_extractor(OllamaChat(ollama_url, model, client or httpx.Client(timeout=600)))
 
 
 GROUNDED_SYSTEM = """You fill in a form about an AI use case for a legal reviewer.
@@ -85,23 +83,22 @@ supports it, copied word for word. If the description does not say it, use "unkn
 A "no" needs a phrase from the description that says no. Never guess. Reply with JSON matching the schema."""
 
 
-def grounded_extractor(ollama_url: str, model: str, client: httpx.Client | None = None) -> Extractor:
+def grounded_chat_extractor(chat) -> Extractor:
     """Ask the model for each fact plus a quote; keep only facts whose quote checks out (grounding.py)."""
-    http = client or httpx.Client(timeout=600)
-
     def extract(description: str) -> Extraction:
-        resp = http.post(f"{ollama_url}/api/chat", json={
-            "model": model, "stream": False, "options": {"temperature": 0}, "format": schema(),
-            "messages": [{"role": "system", "content": GROUNDED_SYSTEM},
-                         {"role": "user", "content": description}],
-        })
-        resp.raise_for_status()
+        reply = chat.chat(GROUNDED_SYSTEM, description, schema())
         try:
-            raw = json.loads(resp.json()["message"]["content"])
-        except (ValueError, KeyError, TypeError):
+            raw = json.loads(reply.text)
+        except (ValueError, TypeError):
             return Extraction(Facts())
         return ground(raw if isinstance(raw, dict) else {}, description)
     return extract
+
+
+def grounded_extractor(ollama_url: str, model: str, client: httpx.Client | None = None) -> Extractor:
+    from .llm import OllamaChat
+
+    return grounded_chat_extractor(OllamaChat(ollama_url, model, client or httpx.Client(timeout=600)))
 
 
 def resolve(store, ref: Ref) -> dict:

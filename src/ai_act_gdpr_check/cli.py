@@ -181,15 +181,51 @@ def cmd_serve(host: str, port: int) -> int:
     return 0
 
 
-def cmd_ask(settings: Settings, key: str, strategy: str, question: str, k: int) -> int:
-    from .answer import ask
+def model_label(settings: Settings) -> str:
+    """The model that will answer, as chosen by AICHECK_LLM (shown in output and file names)."""
+    if os.environ.get("AICHECK_LLM", "ollama").strip().lower() == "azure":
+        return f"azure:{os.environ.get('AZURE_OPENAI_DEPLOYMENT', '?')}"
+    return settings.ollama_model
 
+
+def wait_for_model(settings: Settings) -> None:
+    """Only the local model needs time to start; Azure OpenAI is checked by its first call."""
+    if os.environ.get("AICHECK_LLM", "ollama").strip().lower() == "ollama":
+        wait_for_ollama(settings.ollama_url)
+
+
+def cmd_metrics(path: str | None) -> int:
+    from .telemetry import summarise
+
+    if not path or not Path(path).exists():
+        print("No metrics yet. Set AICHECK_METRICS_FILE=out/metrics.jsonl and run ask, assess or assess-eval.",
+              file=sys.stderr)
+        return 1
+    rows = summarise(path)
+    print(f"{'operation':18} {'model':22} {'calls':>5} {'failed':>6} {'avg s':>6} {'max s':>6} "
+          f"{'in tok':>8} {'out tok':>8} {'refused':>7} {'cit.fail':>8}")
+    for r in rows:
+        print(f"{r['operation']:18} {r['model']:22} {r['calls']:5} {r['failed']:6} {r['avg_seconds'] or 0:6} "
+              f"{r['max_seconds'] or 0:6} {r['input_tokens']:8} {r['output_tokens']:8} {r['refused']:7} "
+              f"{r['citation_check_failed']:8}")
+    print("Only numbers are recorded: no questions, answers or descriptions.")
+    return 0
+
+
+def cmd_ask(settings: Settings, key: str, strategy: str, question: str, k: int) -> int:
+    from .answer import ask_with
+    from .llm import make_chat
+
+    from .telemetry import TracedChat, record
+
+    chat = TracedChat(make_chat(settings), "answer")
     t0 = time.perf_counter()
     hits = retriever(open_store(settings, key), strategy, settings.reranker).search(question, k)
     retrieval_s = time.perf_counter() - t0
-    print(f"Retrieved {len(hits)} sources in {retrieval_s:.1f} s; asking {settings.ollama_model} "
-          f"(on a laptop CPU this can take a minute or two)...\n")
-    ans = ask(question, hits, settings.ollama_url, settings.ollama_model)
+    print(f"Retrieved {len(hits)} sources in {retrieval_s:.1f} s; asking {chat.name}"
+          f"{' (on a laptop CPU this can take a minute or two)' if not chat.name.startswith('azure:') else ''}...\n")
+    ans = ask_with(question, hits, chat)
+    record(operation="answer_check", model=chat.name, refused=ans.refused, citations_ok=ans.citations_ok)
     print(ans.text + "\n")
     if ans.refused:
         print("Refused: the sources do not answer the question.")
@@ -229,10 +265,13 @@ def assessment_store(settings: Settings):
 
 def make_extractor(settings: Settings, grounded: bool = True):
     """Replaced in tests; asks the local model otherwise. grounded=False is the plain form (for comparison)."""
-    from .agent import grounded_extractor, ollama_extractor
+    from .agent import chat_extractor, grounded_chat_extractor
+    from .llm import make_chat
 
-    make = grounded_extractor if grounded else ollama_extractor
-    return make(settings.ollama_url, settings.ollama_model)
+    from .telemetry import TracedChat
+
+    make = grounded_chat_extractor if grounded else chat_extractor
+    return make(TracedChat(make_chat(settings), "extract_grounded" if grounded else "extract_facts"))
 
 
 def ask_person(question: dict) -> str:
@@ -277,9 +316,10 @@ def cmd_assess(settings: Settings, description: str) -> int:
     graph = build(make_extractor(settings), store, area_check=True)
     thread = datetime.now().strftime("%Y%m%d-%H%M%S-") + uuid.uuid4().hex[:6]
     config = {"configurable": {"thread_id": thread}}
-    wait_for_ollama(settings.ollama_url)
-    print(f"Reading the description with {settings.ollama_model} (on a laptop CPU this can take a minute)...")
-    step = run_to_pause(graph, thread, {"description": description, "model": settings.ollama_model})
+    wait_for_model(settings)
+    print(f"Reading the description with {model_label(settings)}"
+          f"{'' if model_label(settings).startswith('azure:') else ' (on a laptop CPU this can take a minute)'}...")
+    step = run_to_pause(graph, thread, {"description": description, "model": model_label(settings)})
     while "pause" in step:
         pause = step["pause"]
         if "questions" in pause:
@@ -320,7 +360,7 @@ def cmd_assess_eval(settings: Settings) -> int:
             print(f"   RULES WRONG {r['id']}: expected {r['expected']}, got {r['got']}")
     from .assess_eval import cached
 
-    wait_for_ollama(settings.ollama_url)
+    wait_for_model(settings)
     store = assessment_store(settings)
     plain, grounded = cached(make_extractor(settings, grounded=False)), cached(make_extractor(settings))
     modes = [("plain_trusted", "plain form, trusted", plain, False, False),
@@ -328,7 +368,7 @@ def cmd_assess_eval(settings: Settings) -> int:
              ("grounded_confirmed", "grounded, every fact confirmed by a person", grounded, True, True)]
     results = {}
     for key, mode, extractor, confirm, area_check in modes:
-        print(f"\nEnd to end with {settings.ollama_model}, {mode} (a person answers from the case facts):")
+        print(f"\nEnd to end with {model_label(settings)}, {mode} (a person answers from the case facts):")
         rows = end_to_end(cases, extractor, store, confirm=confirm, area_check=area_check, label=key)
         results[key] = rows
         print(f"{'case':5} {'expected':40} {'got':40} {'asked':>5} {'fixed':>5} {'wrong':>5}")
@@ -345,15 +385,17 @@ def cmd_assess_eval(settings: Settings) -> int:
         rows = results[key]
         wrong: dict = {}
         for r in rows:
-            for name in r["facts_wrong"]:
+            for name in r["facts_wrong_unasked"]:
                 wrong[name] = wrong.get(name, 0) + 1
-        print(f"Wrong facts used without asking, {mode}: {sum(wrong.values())} "
+        filled_wrong = sum(len(r["facts_wrong"]) for r in rows)
+        print(f"{mode}: {filled_wrong} facts filled in wrongly, {filled_wrong - sum(wrong.values())} of them "
+              f"asked and corrected; used without asking: {sum(wrong.values())} "
               f"({', '.join(f'{k} {v}x' for k, v in sorted(wrong.items(), key=lambda x: -x[1])) or 'none'}). "
-              f"Reading one description: {sum(r['extract_seconds'] for r in rows) / len(rows):.0f} s.")
+              f"Reading one description: {sum(r['extract_seconds'] for r in rows) / len(rows):.1f} s.")
     out = Path("out") / "eval"
     out.mkdir(parents=True, exist_ok=True)
-    path = out / f"{datetime.now().strftime('%Y-%m-%d_%H%M')}_assess_{settings.ollama_model.replace(':', '-')}.json"
-    path.write_text(json.dumps({"model": settings.ollama_model, "rules": rules, **results}, indent=2))
+    path = out / f"{datetime.now().strftime('%Y-%m-%d_%H%M')}_assess_{model_label(settings).replace(':', '-')}.json"
+    path.write_text(json.dumps({"model": model_label(settings), "rules": rules, **results}, indent=2))
     print(f"details: {path}")
     return 0
 
@@ -378,6 +420,8 @@ def main(argv: list[str] | None = None) -> int:
     p = sub.add_parser("assess", help="check an AI use case step by step (agent with questions and review)")
     p.add_argument("description", help="the use case in a few sentences; invented or anonymised")
     sub.add_parser("assess-eval", help="measure the agent on eval/use_cases.json")
+    p = sub.add_parser("metrics", help="summarise the recorded model calls (AICHECK_METRICS_FILE)")
+    p.add_argument("--file", default=None)
     p = sub.add_parser("serve", help="run the HTTP API (FastAPI)")
     p.add_argument("--host", default="127.0.0.1", help="default: this computer only")
     p.add_argument("--port", type=int, default=8000)
@@ -389,6 +433,11 @@ def main(argv: list[str] | None = None) -> int:
     p.add_argument("--reindex", action="store_true")
     args = ap.parse_args(argv)
 
+    from .telemetry import setup as setup_telemetry
+
+    setup_telemetry()
+    if args.cmd == "metrics":
+        return cmd_metrics(args.file or os.environ.get("AICHECK_METRICS_FILE"))
     if args.cmd in ("fetch", "parse"):
         keys = list(SOURCES) if args.law == "all" else [args.law]
         return cmd_fetch(keys) if args.cmd == "fetch" else cmd_parse(keys)

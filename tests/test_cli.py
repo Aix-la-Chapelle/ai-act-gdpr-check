@@ -163,4 +163,4 @@ def test_assess_eval_reports_both_numbers(tmp_path, monkeypatch, capsys):
     out = capsys.readouterr().out
     assert "Rules with the correct facts: 10 of 10" in out
     assert out.count("Risk class right: 10 of 10") == 3  # plain trusted, grounded trusted, grounded confirmed
-    assert "Wrong facts used without asking, plain form, trusted: 0" in out
+    assert "plain form, trusted: 0 facts filled in wrongly, 0 of them asked and corrected; used without asking: 0" in out

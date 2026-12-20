@@ -82,6 +82,7 @@ def end_to_end(cases: list[dict], extractor, store, confirm: bool = True, area_c
         right = sorted(n for n, v in filled.items() if v != "unknown" and v == case["facts"].get(n, "unknown"))
         rows.append({"id": case["id"], "expected": case["expected"], "got": state["assessment"]["risk_class"],
                      "questions": len(asked), "corrections": corrections, "facts_right": len(right),
-                     "facts_wrong": wrong, "extract_seconds": round(seconds, 1),
+                     "facts_wrong": wrong, "facts_wrong_unasked": [n for n in wrong if n not in asked],
+                     "extract_seconds": round(seconds, 1),
                      "total_seconds": round(time.perf_counter() - t0, 1)})
     return rows

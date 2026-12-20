@@ -5,6 +5,8 @@ from __future__ import annotations
 import re
 from dataclasses import dataclass
 
+import time
+
 import httpx
 
 from .store import Hit
@@ -51,34 +53,28 @@ def check_citations(text: str, n_sources: int) -> tuple[list[int], list[int]]:
     return [x for x in nums if 1 <= x <= n_sources], [x for x in nums if not 1 <= x <= n_sources]
 
 
-def ask(question: str, hits: list[Hit], ollama_url: str, model: str,
-        client: httpx.Client | None = None, timeout: float = 600) -> Answer:
+def ask_with(question: str, hits: list[Hit], chat) -> Answer:
+    """Answer from the numbered sources with any chat model (llm.py); nothing is sent without sources."""
     if not hits:
         return Answer(REFUSAL, [], [], [], True, {})
+    t0 = time.perf_counter()
+    reply = chat.chat(SYSTEM, build_prompt(question, hits))
+    text = reply.text.strip()
+    refused = is_refusal(text)
+    cited, invalid = check_citations(text, len(hits))
+    stats = {"total_seconds": round(time.perf_counter() - t0, 1), **reply.stats}
+    return Answer(text, hits, cited, invalid, refused, stats)
+
+
+def ask(question: str, hits: list[Hit], ollama_url: str, model: str,
+        client: httpx.Client | None = None, timeout: float = 600) -> Answer:
+    """The local model through Ollama (kept for the API and the tests)."""
+    from .llm import OllamaChat
+
     own = client is None
     client = client or httpx.Client(timeout=timeout)
     try:
-        resp = client.post(f"{ollama_url}/api/chat", json={
-            "model": model,
-            "stream": False,
-            "options": {"temperature": 0},
-            "messages": [{"role": "system", "content": SYSTEM},
-                         {"role": "user", "content": build_prompt(question, hits)}],
-        })
-        resp.raise_for_status()
-        data = resp.json()
+        return ask_with(question, hits, OllamaChat(ollama_url, model, client))
     finally:
         if own:
             client.close()
-    text = data["message"]["content"].strip()
-    refused = is_refusal(text)
-    cited, invalid = check_citations(text, len(hits))
-    ns = 1e9
-    stats = {
-        "prompt_tokens": data.get("prompt_eval_count"),
-        "prompt_seconds": round(data.get("prompt_eval_duration", 0) / ns, 1),
-        "answer_tokens": data.get("eval_count"),
-        "answer_seconds": round(data.get("eval_duration", 0) / ns, 1),
-        "total_seconds": round(data.get("total_duration", 0) / ns, 1),
-    }
-    return Answer(text, hits, cited, invalid, refused, stats)

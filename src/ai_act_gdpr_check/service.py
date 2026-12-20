@@ -24,7 +24,14 @@ class Service:
 
     def ask(self, question: str, k: int) -> Answer:
         hits = self.search(question, k)
-        return ask(question, hits, self.settings.ollama_url, self.settings.ollama_model, client=self.http)
+        from .answer import ask_with
+        from .llm import OllamaChat
+        from .telemetry import TracedChat, record
+
+        chat = TracedChat(OllamaChat(self.settings.ollama_url, self.settings.ollama_model, self.http), "answer")
+        ans = ask_with(question, hits, chat)
+        record(operation="answer_check", model=chat.name, refused=ans.refused, citations_ok=ans.citations_ok)
+        return ans
 
     def health(self) -> dict:
         """Which dependencies answer right now; never raises."""
