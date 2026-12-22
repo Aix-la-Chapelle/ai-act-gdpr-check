@@ -4,7 +4,7 @@ build-backend = "setuptools.build_meta"
 
 [project]
 name = "ai-act-gdpr-check"
-version = "0.5.0"
+version = "0.6.0"
 description = "Agentic RAG assistant that checks proposed AI use cases against the EU AI Act and GDPR and drafts a cited assessment for human review. Not legal advice."
 readme = "README.md"
 requires-python = ">=3.10"
@@ -16,6 +16,7 @@ dependencies = ["httpx>=0.27", "beautifulsoup4>=4.12", "qdrant-client>=1.12", "f
 dev = ["pytest>=8"]
 otel = ["opentelemetry-sdk>=1.25"]
 azure-monitor = ["azure-monitor-opentelemetry>=1.6"]
+ml = ["torch>=2.4", "onnx>=1.16", "onnxruntime>=1.18", "mlflow>=3.0"]
 
 [project.scripts]
 aicheck = "ai_act_gdpr_check.cli:main"

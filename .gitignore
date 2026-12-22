@@ -12,6 +12,9 @@ models/
 *.safetensors
 qdrant_storage/
 out/
+mlruns/
+mlartifacts/
+*.onnx
 logs/
 *.log
 

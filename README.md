@@ -14,7 +14,7 @@ Checks an AI idea against the **EU AI Act** and the **GDPR**, shows the exact ar
 | Can a small model classify an AI use case on its own? | No: a 3B model on a laptop CPU, trusted, gave 5 of 10 correct risk classes |
 | What fixed it? | Code-checked evidence quotes, search cross-checks and one targeted human question: **10 of 10**, with fewer questions than a person checking every fact |
 | And a stronger cloud model? | `gpt-4.1-mini` on Azure OpenAI (EU region): 10 of 10 with 2.7 questions per case and about 1 s per read; the whole evaluation cost about 2 cents |
-| Does it keep data private and secure? | Local by default, no telemetry, no secrets in the repo, non-root container, 117 tests without network access, CI on every push |
+| Does it keep data private and secure? | Local by default, no telemetry, no secrets in the repo, non-root container, 123 tests without network access, CI on every push |
 
 ## Why I built this
 
@@ -32,7 +32,7 @@ This project is my answer to that problem, built the way I would build it for pr
 4. **Measure before claiming.** Every design choice below was made on labelled data, and every number in this README was measured, including the failures.
 5. **Secure and private by default.** Local services, no telemetry, no data in logs, no secrets or legal texts in the repository.
 
-## Where it stands (version 0.5.0)
+## Where it stands (version 0.6.0)
 
 - Both regulations, taken from EUR-Lex and split into 1,078 citable pieces, one per article paragraph or annex point. The parser checks itself against the known structure of each law.
 - Hybrid search (meaning plus keywords) in a local Qdrant database, chosen by comparing five open embedding models and four search strategies on 20 test questions.
@@ -40,6 +40,7 @@ This project is my answer to that problem, built the way I would build it for pr
 - An agent (LangGraph) that checks an AI use case step by step: prohibited practices, the high-risk list, the exception and its profiling rule, transparency, GDPR. It ends with a cited draft report that a reviewer approves or rejects.
 - The same answers and agent on **Azure OpenAI** as an opt-in alternative to the local model (`AICHECK_LLM=azure`), measured on the same tests.
 - **Telemetry without content:** every model call can be recorded with model, duration, tokens and outcome, never the question or answer, and sent as OpenTelemetry spans (for example to Azure Monitor).
+- **A side experiment with the full model lifecycle:** a small PyTorch classifier that tells which chapter of either law a passage comes from, trained on the CPU, tracked and registered with MLflow, and exported to ONNX (see [A small PyTorch model](#a-small-pytorch-model-mlflow-and-onnx)).
 
 **Next:** the amended AI Act text, the agent in the API, and a C# client (Semantic Kernel). See [What's next](#whats-next).
 
@@ -53,6 +54,7 @@ This project is my answer to that problem, built the way I would build it for pr
 - **A small model cannot even be trusted to fill in a form.** Told to answer "unknown" when the description does not say, it still filled in 19 facts wrongly across 10 cases. A wrong fact is worse than an empty one: it skips the question that would have caught it. Having a person confirm every fact fixed the result but cost 11 questions and 17 corrections per run. Requiring evidence quotes checked by code fixed most of it instead, and one targeted question closed the rest (see [The agent](#the-agent)).
 - **Checking that a quote exists is not checking that it supports the answer.** The last miss came from real quotes about the wrong thing. The fix was not more checking everywhere, but a person on the one kind of answer that decides a result alone.
 - **How much checking a model needs depends on the model, so measure it per model.** The small local model needed grounding and a targeted human check to reach 10 of 10. `gpt-4.1-mini` on Azure reached 10 of 10 with the plain form and only 2.7 questions per case; grounding then added questions (5.5 per case) without adding accuracy on these cases. The design stays the same either way: the rules decide, the decisive answers go to a person, and the evaluation shows how much checking each model needs.
+- **A fair split matters more than the model.** Paragraphs of one article sound alike, so the chapter classifier is tested on articles it never saw in training, not on random paragraphs. Its mistakes are understandable ones: GDPR Chapter VII (cooperation) taken for Chapter VI (supervisory authorities), both about the same authorities.
 - **A tool about current law has to say which version of the law it uses.** The AI Act was amended in 2026 by Regulation (EU) 2026/1744 (the Digital Omnibus on AI). The texts here are the 2024 publication, so every report states its text basis, and loading the amended text is next.
 
 ## How it works
@@ -286,6 +288,31 @@ What a pilot with a business unit would report. No time savings are claimed unti
 | Draft acceptance | Share of drafts accepted without major changes | Not yet |
 | Wrong-but-cited rate | Share of answers whose citation does not support the claim | Not yet (needs a faithfulness check) |
 
+### A small PyTorch model, MLflow and ONNX
+
+A side experiment, separate from the assistant, to go through the whole lifecycle of a trained model: which chapter of the AI Act or GDPR does a passage come from? 25 classes (the chapters of both laws, plus the AI Act annexes as one class).
+
+- **Model:** word stems (the same as for keyword search), hashed into 32,768 buckets, a 64-dimensional embedding averaged over the passage, one linear layer. Trained in PyTorch on the CPU in seconds (14 to 26 s on the two machines tried).
+- **Fair test:** split by article or annex, not by paragraph, so no article is on both sides: 864 passages for training, 214 from 53 unseen articles and annexes for testing. Fixed seed, deterministic algorithms: the same run gives the same numbers.
+- **MLflow:** parameters, the loss per epoch and the test results are logged to a local SQLite store; the ONNX model is registered as `chapter-classifier`. Telemetry is switched off.
+- **ONNX:** the model is exported and checked against PyTorch on every test passage.
+
+| Measured on the 214 test passages | Result |
+|---|---|
+| Accuracy (25 classes) | **0.47**, against 0.19 for always guessing the largest class |
+| Macro F1 | 0.37, against 0.02 |
+| Right law (AI Act or GDPR) | 0.90 |
+| ONNX Runtime vs. PyTorch | the same answer for 214 of 214, largest logit difference 2 to 3 × 10⁻⁶ |
+| Time per passage, one thread, model call only | ONNX Runtime 1.2 to 2 times faster than PyTorch (laptop: 0.06 ms against 0.12 ms) |
+
+What the numbers say: the model learns real structure (2.5 times the baseline accuracy, and the right law 9 times in 10), but a bag of words cannot separate chapters that use the same vocabulary. ONNX Runtime was faster on both machines, but at well under a millisecond either way the speed hardly matters for a model this small; the value of the export is a portable model that runs without PyTorch, with answers checked to match.
+
+```bash
+pip install -e ".[ml]"                  # PyTorch, MLflow, ONNX Runtime (CPU is enough)
+python -m ai_act_gdpr_check.chapter_model --data data
+mlflow ui --backend-store-uri sqlite:///out/mlflow.db   # optional: browse the runs locally
+```
+
 ## Security and privacy
 
 A tool for compliance questions should not leak data itself, so these are defaults, not options:
@@ -318,6 +345,7 @@ A tool for compliance questions should not leak data itself, so these are defaul
 - `gpt-4.1-mini` version 2025-04-14 is marked *Legacy* by Azure and retires in April 2027; the comparison has to be repeated with its successor.
 - The HTTP API still uses the local model only; Azure OpenAI is available from the command line.
 - The agent keeps paused assessments in memory: they are lost if the process stops. A persistent checkpointer is the step before it goes into the API.
+- The chapter classifier is a learning experiment, not used by the assistant. One split and one model size; no tuning was done, because there is no separate validation set yet.
 
 ## What's next
 
