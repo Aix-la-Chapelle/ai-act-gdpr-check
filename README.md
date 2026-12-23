@@ -8,13 +8,16 @@ Checks an AI idea against the **EU AI Act** and the **GDPR**, shows the exact ar
 
 ## Results at a glance
 
+**In one sentence:** an AI assistant that checks AI use cases against the EU AI Act and GDPR, where the AI only makes suggestions, code verifies every fact, and a person makes the final call, with every claim below measured on a test set.
+
 | Question | Answer (measured) |
 |---|---|
-| Does retrieval find the right article? | Among the 4 sources the model sees: 14 of 20 test questions (hybrid search, best of 5 models × 4 strategies) |
-| Can a small model classify an AI use case on its own? | No: a 3B model on a laptop CPU, trusted, gave 5 of 10 correct risk classes |
-| What fixed it? | Code-checked evidence quotes, search cross-checks and one targeted human question: **10 of 10**, with fewer questions than a person checking every fact |
-| And a stronger cloud model? | `gpt-4.1-mini` on Azure OpenAI (EU region): 10 of 10 with 2.7 questions per case and about 1 s per read; the whole evaluation cost about 2 cents |
-| Does it keep data private and secure? | Local by default, no telemetry, no secrets in the repo, non-root container, 123 tests without network access, CI on every push |
+| Does search find the right legal article? | Yes for 14 of 20 test questions: the right article was among the top 4 results. I compared 5 embedding models and 4 search strategies and kept the best (hybrid search). |
+| Can a small AI model judge the risk on its own? | No. A small model (3B) running on a laptop, without any checks, got 5 of 10 risk classes right. |
+| What fixed it? | Code that checks every quote against the case description, cross-checks with search, and one targeted question to a human reviewer: **10 of 10** correct, with fewer questions to the reviewer than checking every fact by hand. |
+| And a stronger cloud model? | `gpt-4.1-mini` on Azure OpenAI (EU region): 10 of 10, asking the reviewer 2.7 questions per case on average and taking about 1 second to read a case description. The whole test cost about 2 cents. |
+| Can I train and ship my own model too? | Yes: a PyTorch classifier, tracked in MLflow and exported to ONNX, finds the right chapter of the law 47% of the time (against 19% by guessing), with identical answers after export (see [A small PyTorch model](#a-small-pytorch-model-mlflow-and-onnx)). |
+| Is it private and secure? | Runs locally by default, no telemetry, no secrets in the repo, non-root container, 123 automated tests without network access, CI on every push. |
 
 ## Why I built this
 
