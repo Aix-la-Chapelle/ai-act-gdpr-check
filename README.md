@@ -290,7 +290,7 @@ What a pilot with a business unit would report. No time savings are claimed unti
 
 ### A small PyTorch model, MLflow and ONNX
 
-**Why I built it.** Everything else in this project uses models that someone else trained: the embedding models for search and the language models for answers. I had never trained a model myself and taken it all the way to something I could ship. So I set myself a small, complete exercise: train a model in PyTorch, track the runs with MLflow, register the result, export it to ONNX, and prove that the exported model gives the same answers. It is a side experiment; the assistant does not use it.
+**Why I built it.** Everything else in this project uses pretrained models: embedding models for search and language models for answers. That covers only half of the lifecycle. This experiment covers the other half, end to end and on my own labels: train a model in PyTorch, track the runs with MLflow, register the result, export it to ONNX, and prove that the exported model gives the same answers. It is a side experiment; the assistant does not use it.
 
 **What it does.** Give it a passage of the AI Act or the GDPR, and it tells you which chapter the passage comes from: for example "AI Act, Chapter III (high-risk AI systems)" or "GDPR, Chapter V (transfers outside the EU)". That makes 25 possible answers: the chapters of both laws, plus the AI Act annexes as one. I chose this task because the data already contains the right answer for every passage, so I did not have to label anything by hand.
 
