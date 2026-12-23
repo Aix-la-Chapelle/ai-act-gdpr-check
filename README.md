@@ -290,22 +290,27 @@ What a pilot with a business unit would report. No time savings are claimed unti
 
 ### A small PyTorch model, MLflow and ONNX
 
-A side experiment, separate from the assistant, to go through the whole lifecycle of a trained model: which chapter of the AI Act or GDPR does a passage come from? 25 classes (the chapters of both laws, plus the AI Act annexes as one class).
+**Why I built it.** Everything else in this project uses models that someone else trained: the embedding models for search and the language models for answers. I had never trained a model myself and taken it all the way to something I could ship. So I set myself a small, complete exercise: train a model in PyTorch, track the runs with MLflow, register the result, export it to ONNX, and prove that the exported model gives the same answers. It is a side experiment; the assistant does not use it.
 
-- **Model:** word stems (the same as for keyword search), hashed into 32,768 buckets, a 64-dimensional embedding averaged over the passage, one linear layer. Trained in PyTorch on the CPU in seconds (14 to 26 s on the two machines tried).
-- **Fair test:** split by article or annex, not by paragraph, so no article is on both sides: 864 passages for training, 214 from 53 unseen articles and annexes for testing. Fixed seed, deterministic algorithms: the same run gives the same numbers.
-- **MLflow:** parameters, the loss per epoch and the test results are logged to a local SQLite store; the ONNX model is registered as `chapter-classifier`. Telemetry is switched off.
-- **ONNX:** the model is exported and checked against PyTorch on every test passage.
+**What it does.** Give it a passage of the AI Act or the GDPR, and it tells you which chapter the passage comes from: for example "AI Act, Chapter III (high-risk AI systems)" or "GDPR, Chapter V (transfers outside the EU)". That makes 25 possible answers: the chapters of both laws, plus the AI Act annexes as one. I chose this task because the data already contains the right answer for every passage, so I did not have to label anything by hand.
 
-| Measured on the 214 test passages | Result |
+**How the model works.** It is deliberately simple, so that it trains in seconds on a laptop CPU and every step can be explained. The passage is split into word stems (the same ones keyword search uses), each stem gets a learned list of 64 numbers, those lists are averaged into one, and a single layer turns that average into a score for each of the 25 chapters. Training takes 14 to 26 seconds, depending on the machine.
+
+**How I kept the test honest.** The easy mistake would be to split paragraphs at random. Paragraphs of one article sound very similar, so the model would see paragraph 1 of an article in training and paragraph 2 in the test, and look better than it is. Instead, whole articles go to one side or the other: 864 passages to learn from, and 214 passages from 53 articles and annexes the model has never seen. A fixed random seed makes every run give the same numbers; I checked this on two machines.
+
+**What came out:**
+
+| Measured on the 214 unseen passages | Result |
 |---|---|
-| Accuracy (25 classes) | **0.47**, against 0.19 for always guessing the largest class |
-| Macro F1 | 0.37, against 0.02 |
-| Right law (AI Act or GDPR) | 0.90 |
-| ONNX Runtime vs. PyTorch | the same answer for 214 of 214, largest logit difference 2 to 3 × 10⁻⁶ |
-| Time per passage, one thread, model call only | ONNX Runtime 1.2 to 2 times faster than PyTorch (laptop: 0.06 ms against 0.12 ms) |
+| Right chapter (out of 25) | **47 %**, against 19 % for always guessing the most common chapter |
+| Right law (AI Act or GDPR) | 90 % |
+| Macro F1 (every chapter counts equally) | 0.37, against 0.02 |
+| ONNX Runtime against PyTorch | the same answer for 214 of 214 passages |
+| Time per passage, model call only | ONNX Runtime 1.2 to 2 times faster (laptop: 0.06 ms against 0.12 ms) |
 
-What the numbers say: the model learns real structure (2.5 times the baseline accuracy, and the right law 9 times in 10), but a bag of words cannot separate chapters that use the same vocabulary. ONNX Runtime was faster on both machines, but at well under a millisecond either way the speed hardly matters for a model this small; the value of the export is a portable model that runs without PyTorch, with answers checked to match.
+**What the numbers mean.** The model clearly learns something real: it finds the right chapter 2.5 times as often as guessing, and the right law 9 times out of 10. Its mistakes make sense, too. It often mixes up GDPR Chapter VI (supervisory authorities) and Chapter VII (how those authorities cooperate), because both talk about the same authorities in the same words. A model that only counts words cannot tell them apart; that would need a model that understands context, such as a transformer, and a GPU to train it.
+
+**What MLflow and ONNX add.** MLflow records every run: the settings, the training loss after each round and the test results. The final model is registered as `chapter-classifier`, so there is always a clear answer to "which model is this, and how good was it?". Everything stays in a local database, with telemetry switched off. The ONNX export turns the model into a single file that runs without PyTorch. It was faster here, but at well under a millisecond either way speed hardly matters. What matters is that the exported file was checked against the original on every test passage before I trusted it.
 
 ```bash
 pip install -e ".[ml]"                  # PyTorch, MLflow, ONNX Runtime (CPU is enough)
