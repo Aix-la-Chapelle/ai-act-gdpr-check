@@ -83,7 +83,8 @@ class TracedChat:
         return self.inner.name
 
     def chat(self, system: str, user: str, schema: dict | None = None):
-        provider = "azure_openai" if self.name.startswith("azure:") else "ollama"
+        provider = ("azure_openai" if self.name.startswith("azure:")
+                    else "nvidia" if self.name.startswith("nvidia:") else "ollama")
         span = _tracer.start_span(f"{self.operation} {self.name}") if _tracer else None
         t0 = time.perf_counter()
         try:

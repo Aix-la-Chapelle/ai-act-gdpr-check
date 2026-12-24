@@ -154,3 +154,69 @@ def test_metrics_command(monkeypatch, tmp_path, capsys):
            output_tokens=300)
     assert cli.main(["metrics"]) == 0
     assert "extract_grounded" in capsys.readouterr().out
+
+
+# ---------- NVIDIA hosted models ----------
+
+from ai_act_gdpr_check.llm import NVIDIA_ENDPOINT, NvidiaChat  # noqa: E402
+
+
+def nvidia(handler) -> NvidiaChat:
+    return NvidiaChat("nvidia/example-model", KEY, client=httpx.Client(transport=httpx.MockTransport(handler)))
+
+
+def test_nvidia_request_shape():
+    seen = {}
+
+    def handler(req):
+        seen["url"], seen["auth"], seen["body"] = str(req.url), req.headers["authorization"], json.loads(req.content)
+        return azure_reply('{"role": "provider"}')
+
+    reply = nvidia(handler).chat("system text", "user text", {"type": "object"})
+    assert seen["url"] == f"{NVIDIA_ENDPOINT}/chat/completions"
+    assert NVIDIA_ENDPOINT.startswith("https://")
+    assert seen["auth"] == f"Bearer {KEY}"
+    assert seen["body"]["model"] == "nvidia/example-model" and seen["body"]["temperature"] == 0
+    assert seen["body"]["response_format"]["json_schema"]["schema"] == {"type": "object"}
+    assert reply.text == '{"role": "provider"}' and reply.stats["answer_tokens"] == 30
+
+
+def test_nvidia_falls_back_to_guided_json_once():
+    bodies = []
+
+    def handler(req):
+        bodies.append(json.loads(req.content))
+        if "response_format" in bodies[-1]:
+            return httpx.Response(400, json={"detail": "response_format not supported"})
+        return azure_reply('{"role": "deployer"}')
+
+    assert nvidia(handler).chat("s", "u", {"type": "object"}).text == '{"role": "deployer"}'
+    assert len(bodies) == 2 and bodies[1]["nvext"] == {"guided_json": {"type": "object"}}
+
+
+def test_nvidia_without_schema_and_errors_never_contain_the_key():
+    def handler(req):
+        assert "response_format" not in json.loads(req.content)
+        return httpx.Response(401, json={"detail": "unauthorized"})
+
+    with pytest.raises(httpx.HTTPStatusError) as err:
+        nvidia(handler).chat("s", "u")
+    assert KEY not in str(err.value) and "401" in str(err.value)
+    assert KEY not in repr(nvidia(lambda r: azure_reply("x")))
+
+
+def test_make_chat_nvidia_needs_model_and_private_key_file(tmp_path, monkeypatch):
+    monkeypatch.setenv("AICHECK_LLM", "nvidia")
+    monkeypatch.delenv("NVIDIA_MODEL", raising=False)
+    with pytest.raises(ConfigError, match="NVIDIA_MODEL"):
+        make_chat(None)
+    key = tmp_path / "nvidia.key"
+    key.write_text(KEY)
+    key.chmod(0o644)
+    monkeypatch.setenv("NVIDIA_MODEL", "nvidia/example-model")
+    monkeypatch.setenv("NVIDIA_API_KEY_FILE", str(key))
+    with pytest.raises(ConfigError, match="chmod 600"):
+        make_chat(None)
+    key.chmod(0o600)
+    chat = make_chat(None)
+    assert isinstance(chat, NvidiaChat) and chat.name == "nvidia:nvidia/example-model"

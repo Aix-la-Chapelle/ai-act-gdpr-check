@@ -19,7 +19,7 @@ import httpx
 from .sources import Source
 
 # Says what the tool is and where its code is; nothing about the person running it.
-USER_AGENT = "ai-act-gdpr-check/0.6.0 (+https://github.com/Aix-la-Chapelle/ai-act-gdpr-check)"
+USER_AGENT = "ai-act-gdpr-check/0.7.0 (+https://github.com/Aix-la-Chapelle/ai-act-gdpr-check)"
 MARKER = "HAVE ADOPTED THIS REGULATION"
 
 

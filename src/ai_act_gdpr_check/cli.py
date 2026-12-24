@@ -183,13 +183,16 @@ def cmd_serve(host: str, port: int) -> int:
 
 def model_label(settings: Settings) -> str:
     """The model that will answer, as chosen by AICHECK_LLM (shown in output and file names)."""
-    if os.environ.get("AICHECK_LLM", "ollama").strip().lower() == "azure":
+    choice = os.environ.get("AICHECK_LLM", "ollama").strip().lower()
+    if choice == "azure":
         return f"azure:{os.environ.get('AZURE_OPENAI_DEPLOYMENT', '?')}"
+    if choice == "nvidia":
+        return f"nvidia:{os.environ.get('NVIDIA_MODEL', '?')}"
     return settings.ollama_model
 
 
 def wait_for_model(settings: Settings) -> None:
-    """Only the local model needs time to start; Azure OpenAI is checked by its first call."""
+    """Only the local model needs time to start; cloud models are checked by their first call."""
     if os.environ.get("AICHECK_LLM", "ollama").strip().lower() == "ollama":
         wait_for_ollama(settings.ollama_url)
 
@@ -223,7 +226,7 @@ def cmd_ask(settings: Settings, key: str, strategy: str, question: str, k: int) 
     hits = retriever(open_store(settings, key), strategy, settings.reranker).search(question, k)
     retrieval_s = time.perf_counter() - t0
     print(f"Retrieved {len(hits)} sources in {retrieval_s:.1f} s; asking {chat.name}"
-          f"{' (on a laptop CPU this can take a minute or two)' if not chat.name.startswith('azure:') else ''}...\n")
+          f"{' (on a laptop CPU this can take a minute or two)' if not chat.name.startswith(('azure:', 'nvidia:')) else ''}...\n")
     ans = ask_with(question, hits, chat)
     record(operation="answer_check", model=chat.name, refused=ans.refused, citations_ok=ans.citations_ok)
     print(ans.text + "\n")
@@ -244,12 +247,20 @@ def cmd_ask(settings: Settings, key: str, strategy: str, question: str, k: int) 
 
 
 def service_hint(exc: Exception) -> str | None:
-    """A readable message for failures of Ollama or Qdrant; None for anything else."""
+    """A readable message for failures of the model service or Qdrant; None for anything else."""
     import httpx
     from qdrant_client.http.exceptions import ResponseHandlingException, UnexpectedResponse
 
     if isinstance(exc, (ResponseHandlingException, UnexpectedResponse)):
         return "Qdrant is not reachable or returned an error; is it running? (sudo docker compose up -d)"
+    choice = os.environ.get("AICHECK_LLM", "ollama").strip().lower()
+    cloud = {"azure": "Azure OpenAI", "nvidia": "The NVIDIA API"}.get(choice)
+    if cloud and isinstance(exc, httpx.HTTPStatusError):
+        return f"{cloud} returned HTTP {exc.response.status_code}; check the model name and the key file"
+    if cloud and isinstance(exc, httpx.TimeoutException):
+        return f"{cloud} did not answer in time ({type(exc).__name__}); reasoning models can need several minutes"
+    if cloud and isinstance(exc, httpx.HTTPError):
+        return f"{cloud} is not reachable ({type(exc).__name__}); check your internet connection"
     if isinstance(exc, httpx.HTTPStatusError):
         return (f"Ollama returned HTTP {exc.response.status_code}; is the model pulled? "
                 f"(sudo docker compose exec ollama ollama pull <model>)")
@@ -318,7 +329,7 @@ def cmd_assess(settings: Settings, description: str) -> int:
     config = {"configurable": {"thread_id": thread}}
     wait_for_model(settings)
     print(f"Reading the description with {model_label(settings)}"
-          f"{'' if model_label(settings).startswith('azure:') else ' (on a laptop CPU this can take a minute)'}...")
+          f"{'' if model_label(settings).startswith(('azure:', 'nvidia:')) else ' (on a laptop CPU this can take a minute)'}...")
     step = run_to_pause(graph, thread, {"description": description, "model": model_label(settings)})
     while "pause" in step:
         pause = step["pause"]
@@ -394,7 +405,7 @@ def cmd_assess_eval(settings: Settings) -> int:
               f"Reading one description: {sum(r['extract_seconds'] for r in rows) / len(rows):.1f} s.")
     out = Path("out") / "eval"
     out.mkdir(parents=True, exist_ok=True)
-    path = out / f"{datetime.now().strftime('%Y-%m-%d_%H%M')}_assess_{model_label(settings).replace(':', '-')}.json"
+    path = out / f"{datetime.now().strftime('%Y-%m-%d_%H%M')}_assess_{model_label(settings).replace(':', '-').replace('/', '-')}.json"
     path.write_text(json.dumps({"model": model_label(settings), "rules": rules, **results}, indent=2))
     print(f"details: {path}")
     return 0

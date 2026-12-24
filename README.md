@@ -16,8 +16,9 @@ Checks an AI idea against the **EU AI Act** and the **GDPR**, shows the exact ar
 | Can a small AI model judge the risk on its own? | No. A small model (3B) running on a laptop, without any checks, got 5 of 10 risk classes right. |
 | What fixed it? | Code that checks every quote against the case description, cross-checks with search, and one targeted question to a human reviewer: **10 of 10** correct, with fewer questions to the reviewer than checking every fact by hand. |
 | And a stronger cloud model? | `gpt-4.1-mini` on Azure OpenAI (EU region): 10 of 10, asking the reviewer 2.7 questions per case on average and taking about 1 second to read a case description. The whole test cost about 2 cents. |
+| And a reasoning model hosted by NVIDIA? | Nemotron 3.5 Super: also 10 of 10, but so cautious that it asked the reviewer 10.5 questions per case (almost every fact), and it needed close to a minute per description. Safe, but it saves the reviewer almost no work. |
 | Can I train and ship my own model too? | Yes: a PyTorch classifier, tracked in MLflow and exported to ONNX, finds the right chapter of the law 47% of the time (against 19% by guessing), with identical answers after export (see [A small PyTorch model](#a-small-pytorch-model-mlflow-and-onnx)). |
-| Is it private and secure? | Runs locally by default, no telemetry, no secrets in the repo, non-root container, 123 automated tests without network access, CI on every push. |
+| Is it private and secure? | Runs locally by default, no telemetry, no secrets in the repo, non-root container, 128 automated tests without network access, CI on every push. |
 
 ## Why I built this
 
@@ -35,7 +36,7 @@ This project is my answer to that problem, built the way I would build it for pr
 4. **Measure before claiming.** Every design choice below was made on labelled data, and every number in this README was measured, including the failures.
 5. **Secure and private by default.** Local services, no telemetry, no data in logs, no secrets or legal texts in the repository.
 
-## Where it stands (version 0.6.0)
+## Where it stands (version 0.7.0)
 
 - Both regulations, taken from EUR-Lex and split into 1,078 citable pieces, one per article paragraph or annex point. The parser checks itself against the known structure of each law.
 - Hybrid search (meaning plus keywords) in a local Qdrant database, chosen by comparing five open embedding models and four search strategies on 20 test questions.
@@ -43,6 +44,7 @@ This project is my answer to that problem, built the way I would build it for pr
 - An agent (LangGraph) that checks an AI use case step by step: prohibited practices, the high-risk list, the exception and its profiling rule, transparency, GDPR. It ends with a cited draft report that a reviewer approves or rejects.
 - The same answers and agent on **Azure OpenAI** as an opt-in alternative to the local model (`AICHECK_LLM=azure`), measured on the same tests.
 - **Telemetry without content:** every model call can be recorded with model, duration, tokens and outcome, never the question or answer, and sent as OpenTelemetry spans (for example to Azure Monitor).
+- **Three model backends, one benchmark:** the local model, Azure OpenAI and NVIDIA's hosted models are interchangeable behind one interface and measured on the same 10 cases (see [The agent on an NVIDIA reasoning model](#the-agent-on-an-nvidia-reasoning-model)).
 - **A side experiment with the full model lifecycle:** a small PyTorch classifier that tells which chapter of either law a passage comes from, trained on the CPU, tracked and registered with MLflow, and exported to ONNX (see [A small PyTorch model](#a-small-pytorch-model-mlflow-and-onnx)).
 
 **Next:** the amended AI Act text, the agent in the API, and a C# client (Semantic Kernel). See [What's next](#whats-next).
@@ -57,6 +59,7 @@ This project is my answer to that problem, built the way I would build it for pr
 - **A small model cannot even be trusted to fill in a form.** Told to answer "unknown" when the description does not say, it still filled in 19 facts wrongly across 10 cases. A wrong fact is worse than an empty one: it skips the question that would have caught it. Having a person confirm every fact fixed the result but cost 11 questions and 17 corrections per run. Requiring evidence quotes checked by code fixed most of it instead, and one targeted question closed the rest (see [The agent](#the-agent)).
 - **Checking that a quote exists is not checking that it supports the answer.** The last miss came from real quotes about the wrong thing. The fix was not more checking everywhere, but a person on the one kind of answer that decides a result alone.
 - **How much checking a model needs depends on the model, so measure it per model.** The small local model needed grounding and a targeted human check to reach 10 of 10. `gpt-4.1-mini` on Azure reached 10 of 10 with the plain form and only 2.7 questions per case; grounding then added questions (5.5 per case) without adding accuracy on these cases. The design stays the same either way: the rules decide, the decisive answers go to a person, and the evaluation shows how much checking each model needs.
+- **Careful is not the same as useful.** NVIDIA's reasoning model got every case right but marked almost every fact as unknown, so the reviewer had to answer nearly all questions, and each description took close to a minute. Measure the work a model saves, not only whether it is right.
 - **A fair split matters more than the model.** Paragraphs of one article sound alike, so the chapter classifier is tested on articles it never saw in training, not on random paragraphs. Its mistakes are understandable ones: GDPR Chapter VII (cooperation) taken for Chapter VI (supervisory authorities), both about the same authorities.
 - **A tool about current law has to say which version of the law it uses.** The AI Act was amended in 2026 by Regulation (EU) 2026/1744 (the Digital Omnibus on AI). The texts here are the 2024 publication, so every report states its text basis, and loading the amended text is next.
 
@@ -181,6 +184,21 @@ AICHECK_LLM=azure AICHECK_METRICS_FILE=out/metrics.jsonl aicheck assess-eval
 aicheck metrics --file out/metrics.jsonl
 ```
 
+**9. Optional: use a model hosted by NVIDIA.** Create a free account and API key at build.nvidia.com (the free tier is for prototyping and testing), put the key in a file that only you can read, and name the model as it appears in NVIDIA's catalog:
+
+```bash
+chmod 600 ~/.secrets/nvidia_api_key
+# .env
+NVIDIA_MODEL=<model name from build.nvidia.com, e.g. nvidia/...>
+NVIDIA_API_KEY_FILE=~/.secrets/nvidia_api_key
+```
+
+```bash
+AICHECK_LLM=nvidia AICHECK_METRICS_FILE=out/metrics.jsonl aicheck assess-eval
+```
+
+NVIDIA does not state where hosted requests are processed, so send only invented descriptions, such as the test cases.
+
 `aicheck metrics` summarises every recorded call: count, failures, average and slowest time, tokens, refusals and failed citation checks per model. Only numbers are recorded. Use invented descriptions only with a cloud model.
 
 ## The evidence
@@ -278,6 +296,20 @@ Both corrections were the same kind as the local model's last miss: a "yes" to a
 
 So with a stronger model, the grounded form mainly costs questions and time here. It still records the quote behind every fact, which a reviewer can use, but on these 10 cases the plain form plus the targeted check on decisive answers was enough.
 
+### The agent on an NVIDIA reasoning model
+
+The same 10 cases on `nvidia/nemotron-3.5-super-vl-120b-a12b`, a reasoning model hosted on NVIDIA's free prototyping tier (`AICHECK_LLM=nvidia`):
+
+| Mode | Right | Questions per case | Wrong facts used without asking | Corrections by the person | Reading one description |
+|---|---|---|---|---|---|
+| Plain form, trusted | 10 of 10 | 10.5 | 1 (none changed a result) | 0 | 52.7 s |
+| Grounded form, trusted | 10 of 10 | 10.9 | 0 | 0 | 58.0 s |
+| Grounded form, every fact confirmed | 10 of 10 | 11.1 | 0 | 0 | 58.0 s |
+
+Every risk class was right and the person never had to correct a fact. But the model answered "unknown" to almost everything it was not sure of, so the agent asked the reviewer about 10.5 of the 11 possible questions per case, almost as many as checking every fact by hand. It also wrote about 2,000 tokens of reasoning per description and needed close to a minute for each, about 40 times as long as `gpt-4.1-mini` on Azure.
+
+So a careful model is not automatically a useful one: here it is safe but saves the reviewer almost no work, and it is slow. For a bounded task like filling in this form, a small, fast model with code checks and one targeted question did better. Reasoning models are worth their time for open questions, not for a form with eleven fields.
+
 ### Pilot KPIs
 
 What a pilot with a business unit would report. No time savings are claimed until they are measured with real reviewers.
@@ -335,7 +367,7 @@ A tool for compliance questions should not leak data itself, so these are defaul
 - **The container runs as a non-root user**, and the image contains no data, keys or tests.
 - **No legal texts or derived data in the repository.** Everyone gets the texts from EUR-Lex; `data/` is ignored by git.
 - **Tests never use the network.** Any real network access in a test fails it.
-- **Cloud is opt-in and kept narrow.** Azure OpenAI is used only with `AICHECK_LLM=azure`; the endpoint must be `https`; the key is read from a `chmod 600` file (never from `.env` or a variable) and never appears in errors or logs. The measured deployment is in an EU region with deployment type *Standard*, so processing stays in that region.
+- **Cloud is opt-in and kept narrow.** Azure OpenAI is used only with `AICHECK_LLM=azure`; the endpoint must be `https`; the key is read from a `chmod 600` file (never from `.env` or a variable) and never appears in errors or logs. The measured deployment is in an EU region with deployment type *Standard*, so processing stays in that region. NVIDIA's hosted models follow the same rules (`AICHECK_LLM=nvidia`, fixed `https` endpoint, key from a `chmod 600` file); since NVIDIA does not state where requests are processed, they are for invented test cases only.
 - **Telemetry without content.** Recorded metrics and OpenTelemetry spans contain model, timing, token counts and outcomes only, never questions, answers or descriptions.
 - **Use only invented examples** when trying the tool, especially with a cloud model.
 

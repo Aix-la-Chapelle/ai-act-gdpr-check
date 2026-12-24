@@ -164,3 +164,15 @@ def test_assess_eval_reports_both_numbers(tmp_path, monkeypatch, capsys):
     assert "Rules with the correct facts: 10 of 10" in out
     assert out.count("Risk class right: 10 of 10") == 3  # plain trusted, grounded trusted, grounded confirmed
     assert "plain form, trusted: 0 facts filled in wrongly, 0 of them asked and corrected; used without asking: 0" in out
+
+
+def test_service_hint_names_the_cloud_model_not_ollama(monkeypatch):
+    import httpx
+
+    from ai_act_gdpr_check.cli import service_hint
+
+    monkeypatch.setenv("AICHECK_LLM", "nvidia")
+    hint = service_hint(httpx.ReadTimeout("timed out"))
+    assert "NVIDIA" in hint and "Ollama" not in hint and "in time" in hint
+    monkeypatch.setenv("AICHECK_LLM", "ollama")
+    assert "Ollama" in service_hint(httpx.ConnectError("refused"))
