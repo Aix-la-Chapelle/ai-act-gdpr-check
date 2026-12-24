@@ -91,8 +91,8 @@ def test_long_paragraphs_are_split_below_the_limit():
 
 
 def test_known_sources():
-    assert SOURCES["ai_act"].url.endswith("CELEX:32024R1689")
-    assert (SOURCES["ai_act"].articles, SOURCES["ai_act"].annexes) == (113, 13)
+    assert SOURCES["ai_act"].url.endswith("CELEX:02024R1689-20260727")  # consolidated text with 2026/1744
+    assert (SOURCES["ai_act"].articles, SOURCES["ai_act"].annexes) == (119, 14)
     assert SOURCES["gdpr"].url.endswith("CELEX:32016R0679")
     assert (SOURCES["gdpr"].articles, SOURCES["gdpr"].annexes) == (99, 0)
 
@@ -125,3 +125,25 @@ def test_chunk_limit_holds_even_without_point_breaks():
 def test_a_single_endless_sentence_is_cut_at_spaces():
     parts = _pack(["word " * 500], limit=300)
     assert all(len(p) <= 300 for p in parts) and sum(p.count("word") for p in parts) == 500
+
+
+CONSOLIDATED = Source("test_cons", "Consolidated Act", "00000X0003-20260727", articles=3, annexes=1,
+                      start_marker="(Text with EEA relevance)")
+
+
+def test_consolidated_text_with_change_markers_letter_articles_and_paragraphs():
+    chunks, problems = parse(load("consolidated_text.txt"), CONSOLIDATED, is_html=False)
+    assert problems == []
+    c = by_id(chunks)
+    assert list(c) == ["test_cons:art1:p1", "test_cons:art1:p2", "test_cons:art1a", "test_cons:art2:p1",
+                       "test_cons:art2:p1a", "test_cons:art2:p3", "test_cons:annexI:p1"]
+    assert not any("\u25bc" in x.text for x in chunks)  # ▼B / ▼M1 markers are not law text
+    assert c["test_cons:art1:p2"].text == "2. It applies to:\n(a) providers;\n(aa) importers;\n(b) deployers."
+    assert "(ba) generating intimate images" in c["test_cons:art2:p1"].text
+    assert c["test_cons:art1a"].title == "Literacy"  # the trailing ' of the consolidated layout is removed
+
+
+def test_a_skipped_article_number_is_still_reported():
+    text = load("consolidated_text.txt").replace("Article 2\n", "Article 4\n")
+    problems = parse(text, CONSOLIDATED, is_html=False)[1]
+    assert problems  # one deleted paragraph is tolerated, a missing article is not

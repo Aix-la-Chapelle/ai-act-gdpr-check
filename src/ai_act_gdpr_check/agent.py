@@ -23,16 +23,17 @@ from langgraph.graph import END, START, StateGraph
 from langgraph.types import interrupt
 
 from . import __version__
-from .facts import PROHIBITED_FIELDS, QUESTIONS, Facts, relevant, valid_answer
+from .facts import GENERATIVE_PROHIBITED_FIELDS, PROHIBITED_FIELDS, QUESTIONS, Facts, relevant, valid_answer
 from .grounding import Extraction, area_by_search, cross_check_area, ground, schema
 from .rules import Assessment, Ref, assess
 
 MAX_ROUNDS = 3
-TEXT_BASIS = ("Based on Regulation (EU) 2024/1689 as originally published and Regulation (EU) 2016/679. "
-              "The AI Act was amended by Regulation (EU) 2026/1744 (Digital Omnibus on AI), which changes "
-              "application dates and adds prohibited practices; those amendments are not in this index yet.")
+TEXT_BASIS = ("Based on the consolidated text of Regulation (EU) 2024/1689 of 27 July 2026, which includes the "
+              "amendments by Regulation (EU) 2026/1744 (Digital Omnibus on AI), and on Regulation (EU) 2016/679. "
+              "Consolidated texts are documentation only; the Official Journal texts are authentic.")
 OUT_OF_SCOPE = ("Not checked: AI in products covered by Annex I (Article 6(1)), general-purpose AI models, "
-                "other prohibited practices of Article 5(1) not asked about, application dates, national law.")
+                "other prohibited practices of Article 5(1) not asked about, application dates other than the one "
+                "stated, national law.")
 
 EXTRACT_SYSTEM = """You fill in a form about an AI use case for a legal reviewer.
 Answer each field only from the description. Use "yes" or "no" only when the description clearly says so;
@@ -131,7 +132,7 @@ def resolve(store, ref: Ref) -> dict:
 
 def decisive(facts: Facts, name: str) -> bool:
     """A "yes" to a prohibited practice decides the whole result on its own, so a person always confirms it."""
-    return name in PROHIBITED_FIELDS and getattr(facts, name) == "yes"
+    return name in (*PROHIBITED_FIELDS, *GENERATIVE_PROHIBITED_FIELDS) and getattr(facts, name) == "yes"
 
 
 def to_ask(facts: Facts, source: dict, confirm: bool) -> list[str]:

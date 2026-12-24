@@ -1,0 +1,33 @@
+Consolidated text of a test regulation. Invented text.
+▼B
+REGULATION (EU) 0000/1 OF THE EUROPEAN PARLIAMENT AND OF THE COUNCIL
+laying down rules for test systems and mentioning Article 1 in the title
+(Text with EEA relevance)
+CHAPTER I
+GENERAL PROVISIONS
+Article 1
+Subject matter
+1. This Regulation lays down rules for test systems.
+▼M1
+2. It applies to:
+(a) providers;
+(aa) importers;
+(b) deployers.
+▼B
+Article 1a
+Literacy'
+▼M1
+Providers shall support literacy.
+▼B
+Article 2
+Prohibitions
+1. The following practices shall be prohibited:
+(a) manipulation;
+▼M1
+(ba) generating intimate images without consent;
+▼B
+1a. Point (ba) applies to providers and deployers.
+3. Paragraph 1 does not apply to research.
+ANNEX I
+List of areas
+1. Employment.

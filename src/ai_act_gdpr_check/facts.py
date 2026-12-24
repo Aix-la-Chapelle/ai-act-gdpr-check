@@ -28,6 +28,9 @@ Area = Literal["none", "biometrics", "critical_infrastructure", "education", "em
 
 PROHIBITED_FIELDS = ("emotion_recognition_at_work_or_school", "social_scoring",
                      "manipulation_or_exploiting_vulnerabilities", "realtime_biometric_id_for_law_enforcement")
+# Prohibitions added by Regulation (EU) 2026/1744 (Article 5(1)(ba) and (bb)); they concern systems that
+# generate or manipulate content, so they are only asked when the system does that
+GENERATIVE_PROHIBITED_FIELDS = ("nonconsensual_intimate_content", "child_sexual_abuse_material")
 
 
 class Facts(BaseModel):
@@ -51,6 +54,13 @@ class Facts(BaseModel):
     realtime_biometric_id_for_law_enforcement: Tri = Field(
         default="unknown", description="Is it real-time remote biometric identification in public spaces "
         "for law enforcement?")
+    nonconsensual_intimate_content: Tri = Field(
+        default="unknown", description="Is the system meant to generate or manipulate realistic intimate or "
+        "sexually explicit images, video or audio of an identifiable real person without that person's explicit "
+        "consent, or can it readily do so without adequate safeguards?")
+    child_sexual_abuse_material: Tri = Field(
+        default="unknown", description="Is the system meant to generate or manipulate child sexual abuse "
+        "material, or can it readily do so without adequate safeguards?")
     profiling: Tri = Field(
         default="unknown", description="Does it evaluate personal aspects of people (performance, reliability, "
         "behaviour, economic situation, health, preferences)?")
@@ -86,6 +96,12 @@ QUESTIONS: dict[str, str] = {
                                                   "situation)?",
     "realtime_biometric_id_for_law_enforcement": "Is it real-time remote biometric identification in public "
                                                  "spaces for law enforcement?",
+    "nonconsensual_intimate_content": "Is the system meant to generate or manipulate realistic intimate or "
+                                      "sexually explicit images, video or audio of an identifiable real person "
+                                      "without that person's explicit consent, or could it readily do so without "
+                                      "adequate safeguards?",
+    "child_sexual_abuse_material": "Is the system meant to generate or manipulate child sexual abuse material, or "
+                                   "could it readily do so without adequate safeguards?",
     "profiling": "Does the system evaluate personal aspects of people, such as their performance, reliability, "
                  "behaviour or economic situation?",
     "only_narrow_or_preparatory_task": "Does the system only do a narrow procedural or preparatory task (for "
@@ -105,12 +121,15 @@ QUESTIONS: dict[str, str] = {
 
 def relevant(f: Facts) -> list[str]:
     """The facts the rules depend on for this use case, in the order a reviewer would ask them."""
-    want = ["role", *PROHIBITED_FIELDS, "area"]
+    want = ["role", *PROHIBITED_FIELDS, "generates_synthetic_content"]
+    if f.generates_synthetic_content == "yes":
+        want += GENERATIVE_PROHIBITED_FIELDS
+    want.append("area")
     if f.area in ANNEX_III:
         want.append("profiling")
         if f.profiling == "no":
             want.append("only_narrow_or_preparatory_task")
-    want += ["interacts_with_people", "generates_synthetic_content", "personal_data"]
+    want += ["interacts_with_people", "personal_data"]
     if f.personal_data == "yes":
         want += ["special_category_data", "solely_automated_decision_with_legal_effect"]
     return want

@@ -18,7 +18,9 @@ Checks an AI idea against the **EU AI Act** and the **GDPR**, shows the exact ar
 | And a stronger cloud model? | `gpt-4.1-mini` on Azure OpenAI (EU region): 10 of 10, asking the reviewer 2.7 questions per case on average and taking about 1 second to read a case description. The whole test cost about 2 cents. |
 | And NVIDIA's hosted models? | Nemotron with reasoning on: 10 of 10, but close to a minute or more per description. Lightning with reasoning off: 2.5 s per description; it got one case wrong on its own, and the grounded form's code checks brought it back to **10 of 10** at 16 s. |
 | Can I train and ship my own model too? | Yes: a PyTorch classifier, tracked in MLflow and exported to ONNX, finds the right chapter of the law 47% of the time (against 19% by guessing), with identical answers after export (see [A small PyTorch model](#a-small-pytorch-model-mlflow-and-onnx)). |
-| Is it private and secure? | Runs locally by default, no telemetry, no secrets in the repo, non-root container, 129 automated tests without network access, CI on every push. |
+| Is it private and secure? | Runs locally by default, no telemetry, no secrets in the repo, non-root container, 134 automated tests without network access, CI on every push. |
+
+The model results above were measured with version 0.7.0: the first 10 test cases and the AI Act as published in 2024. Version 0.8.0 adds the 2026 amendments and two cases; for these, the rules were checked with the correct facts (12 of 12) and by automated tests, but the model runs were not repeated.
 
 ## Why I built this
 
@@ -36,18 +38,20 @@ This project is my answer to that problem, built the way I would build it for pr
 4. **Measure before claiming.** Every design choice below was made on labelled data, and every number in this README was measured, including the failures.
 5. **Secure and private by default.** Local services, no telemetry, no data in logs, no secrets or legal texts in the repository.
 
-## Where it stands (version 0.7.0)
+## Where it stands (version 0.8.0)
 
-- Both regulations, taken from EUR-Lex and split into 1,078 citable pieces, one per article paragraph or annex point. The parser checks itself against the known structure of each law.
+- Both regulations, taken from EUR-Lex and split into 1,145 citable pieces, one per article paragraph or annex point. The parser checks itself against the known structure of each law.
 - Hybrid search (meaning plus keywords) in a local Qdrant database, chosen by comparing five open embedding models and four search strategies on 20 test questions.
 - Cited answers from a local model (Ollama), with a citation check and a strict refusal rule, from the command line or an HTTP API (FastAPI) in Docker.
 - An agent (LangGraph) that checks an AI use case step by step: prohibited practices, the high-risk list, the exception and its profiling rule, transparency, GDPR. It ends with a cited draft report that a reviewer approves or rejects.
 - The same answers and agent on **Azure OpenAI** as an opt-in alternative to the local model (`AICHECK_LLM=azure`), measured on the same tests.
 - **Telemetry without content:** every model call can be recorded with model, duration, tokens and outcome, never the question or answer, and sent as OpenTelemetry spans (for example to Azure Monitor).
-- **Three model backends, one benchmark:** the local model, Azure OpenAI and NVIDIA's hosted models are interchangeable behind one interface and measured on the same 10 cases (see [The agent on NVIDIA's hosted models](#the-agent-on-nvidias-hosted-models)).
+- **Three model backends, one benchmark:** the local model, Azure OpenAI and NVIDIA's hosted models are interchangeable behind one interface and measured on the same cases (see [The agent on NVIDIA's hosted models](#the-agent-on-nvidias-hosted-models)).
 - **A side experiment with the full model lifecycle:** a small PyTorch classifier that tells which chapter of either law a passage comes from, trained on the CPU, tracked and registered with MLflow, and exported to ONNX (see [A small PyTorch model](#a-small-pytorch-model-mlflow-and-onnx)).
 
-**Next:** the amended AI Act text, the agent in the API, and a C# client (Semantic Kernel). See [What's next](#whats-next).
+- **The AI Act as amended in 2026:** the agent works on the EUR-Lex consolidated text that includes Regulation (EU) 2026/1744 (the Digital Omnibus on AI). It checks the two new prohibited practices for systems that generate content and states the new date from which the high-risk rules apply.
+
+**Next:** the agent in the API, and a C# client (Semantic Kernel). See [What's next](#whats-next).
 
 ## What I learned
 
@@ -61,14 +65,14 @@ This project is my answer to that problem, built the way I would build it for pr
 - **How much checking a model needs depends on the model, so measure it per model.** The small local model needed grounding and a targeted human check to reach 10 of 10. `gpt-4.1-mini` on Azure reached 10 of 10 with the plain form and only 2.7 questions per case; grounding then added questions (5.5 per case) without adding accuracy on these cases. The design stays the same either way: the rules decide, the decisive answers go to a person, and the evaluation shows how much checking each model needs.
 - **Turn off what the task does not need, and let code catch the rest.** NVIDIA's Lightning model with reasoning on was right every time but took 98 s per description; with reasoning off it took 2.5 s and made one wrong call, which the grounded form's quote checks caught. Measure accuracy, questions and time together; any one alone misleads.
 - **A fair split matters more than the model.** Paragraphs of one article sound alike, so the chapter classifier is tested on articles it never saw in training, not on random paragraphs. Its mistakes are understandable ones: GDPR Chapter VII (cooperation) taken for Chapter VI (supervisory authorities), both about the same authorities.
-- **A tool about current law has to say which version of the law it uses.** The AI Act was amended in 2026 by Regulation (EU) 2026/1744 (the Digital Omnibus on AI). The texts here are the 2024 publication, so every report states its text basis, and loading the amended text is next.
+- **A tool about current law has to follow the law as it changes.** The AI Act was amended in 2026 by Regulation (EU) 2026/1744 (the Digital Omnibus on AI). It added two prohibited practices and moved the date from which the high-risk rules apply. Version 0.8.0 switched to the consolidated text, which brings new article numbers such as 4a and 75a, new paragraphs such as 5(1a) and change markers in the page. Because the parser checks every structure it finds against the expected count, the change surfaced as a clear parse error, not as quietly missing law. Every report still states which text it is based on.
 
 ## How it works
 
 **Once, to set up**
 
 1. **Get the texts** (`fetch.py`, `sources.py`). EUR-Lex usually blocks scripts, so the reliable way is to copy or save the page from a browser. Downloads are accepted only from `europa.eu`, a bot-check page is never saved, and the SHA-256 and date of each text are recorded.
-2. **Split them into citable pieces** (`parse.py`). Article headings are accepted only in their expected order, so a quoted "Article 1" inside an amendment is not mistaken for a real one. Signatures, footnotes and page footers are dropped. The parse must find exactly 113 articles and 13 annexes in the AI Act and 99 articles in the GDPR, or it writes nothing.
+2. **Split them into citable pieces** (`parse.py`). Article headings are accepted only in their expected order, so a quoted "Article 1" inside an amendment is not mistaken for a real one. Signatures, footnotes and page footers are dropped. The parse must find exactly 119 articles and 14 annexes in the AI Act (the consolidated text, including articles added later such as 4a and 75a) and 99 articles in the GDPR, or it writes nothing. The change markers of the consolidated text (such as ▼M1) are dropped, and one deleted paragraph number is tolerated.
 3. **Index each piece twice** (`embed.py`, `bm25.py`, `store.py`): as a vector, from an open Hugging Face model (default `snowflake/snowflake-arctic-embed-s`), and as BM25 keywords. Both go into Qdrant, running locally.
 
 **For every question**
@@ -87,7 +91,7 @@ This project is my answer to that problem, built the way I would build it for pr
 10. **Cite exactly.** Each finding points to the chunk it rests on, fetched by its id rather than searched, and narrowed to the point or sentence: Article 5(1)(f) for emotion recognition at work, the last sentence of Article 6(3) for profiling. A source missing from the index is flagged, not hidden.
 11. **Review.** The workflow pauses again with the draft. A reviewer approves or rejects it with a note; the report is saved with its facts, who supplied each fact (description or person), the citations and the decision.
 
-[`eval/use_cases.json`](eval/use_cases.json) holds 10 invented use cases (two prohibited, three high-risk, one exception, two with transparency obligations, two minimal), each with every fact a careful reviewer would establish and the expected class.
+[`eval/use_cases.json`](eval/use_cases.json) holds 12 invented use cases (three prohibited, three high-risk, one exception, three with transparency obligations, two minimal; the last two cases, added with version 0.8.0, test the prohibition added in 2026 and its counterpart, a general image generator with filters), each with every fact a careful reviewer would establish and the expected class.
 
 ## Try it
 
@@ -211,7 +215,7 @@ Measured on 16 and 17 December 2026 on a laptop: a 4th-generation Intel Core CPU
 
 | Text | Articles | Annexes | Pieces | Longest piece |
 |---|---|---|---|---|
-| AI Act | 113 of 113 | 13 of 13 | 665 | 1,491 characters |
+| AI Act (consolidated text of 27 July 2026) | 119 of 119 | 14 of 14 | 732 | 1,496 characters |
 | GDPR | 99 of 99 | none | 413 | 1,494 characters |
 
 The copied text and the saved HTML pages gave identical pieces (same ids, text and titles), which suggests the parser follows the structure of the law rather than the quirks of one file format. Each piece carries its citation, for example `EU AI Act (Regulation (EU) 2024/1689), Annex III, point 4`.
@@ -254,6 +258,8 @@ The two best models with every strategy:
 
 **The default is `arctic-s` with `hybrid`.** It matches the best combination on hit@4, indexes in 40 s instead of 145 s, and needs no reranker. The reranker (`Xenova/ms-marco-MiniLM-L-6-v2`, trained on web search, not legal text) improves first place a little but not the top 4, and costs about 0.6 s per question. It is one setting away (`hybrid+rerank`); two alternatives are included (`minilm-l12`, `jina-tiny`).
 
+**Measured again on the amended AI Act (version 0.8.0, 24 December 2026).** With the consolidated text (732 AI Act pieces instead of 665), `arctic-s` with `hybrid` still finds the right article in the top 4 for 14 of 20 questions (hit@1 0.30, hit@20 0.85, MRR 0.45). Dense search stays at 0.65. Keyword search drops from 0.55 to 0.50, and the reranker from 0.70 to 0.60. Some new pieces now compete with the expected ones: for the definition of an "AI system", the top results include the new Annex XIV and the new Article 6(1a) to (1c). The default stays `arctic-s` with `hybrid`.
+
 One question is missed by every combination: *"Does a customer service chatbot have to tell people that they are talking to a machine?"* The article says people must be *"informed that they are interacting with an AI system"*; neither the words nor, apparently, the meaning are close enough.
 
 With 20 questions, one question is 0.05, so small differences are noise. Growing the set to 40 is next.
@@ -268,7 +274,7 @@ With 20 questions, one question is 0.05, so small differences are noise. Growing
 
 ### The agent
 
-10 invented use cases, `llama3.2:3b` on the laptop CPU, 17 December 2026:
+10 invented use cases (c01 to c10), `llama3.2:3b` on the laptop CPU, 17 December 2026, with version 0.4 and the AI Act as published in 2024. With the 2026 amendments in version 0.8.0, the rules get all 12 risk classes right given the correct facts; the model runs below were not repeated on the 12 cases.
 
 Given the correct facts, the rules get all 10 risk classes right. Every wrong result below therefore came from a fact the model filled in wrongly, not from the rules. With the plain form, the 19 wrong facts were the area (6 times), whether people interact with the system (6), automated decisions (3), special categories of data (3) and generated content (1). Same cases, same model, five ways to handle it:
 
@@ -385,10 +391,10 @@ A tool for compliance questions should not leak data itself, so these are defaul
 - 20 test questions are enough to see patterns, not to rank close results.
 - Qdrant runs without authentication, and the Docker images are not pinned to digests yet.
 - One-shot answers from a 3B model miss exceptions and conditions (see Article 6(3) above).
-- **The AI Act text is the original 2024 publication.** Regulation (EU) 2026/1744 (Digital Omnibus on AI) amended it in 2026, changing application dates and adding prohibited practices; those amendments are not in the index yet, and the agent does not state application dates.
-- The agent asks about four of the prohibited practices in Article 5(1), not all of them, and does not check AI in regulated products (Annex I, Article 6(1)) or general-purpose AI models. Every report lists this.
+- **The AI Act text is the EUR-Lex consolidated text of 27 July 2026.** Consolidated texts are documentation only and have no legal effect; only the Official Journal is authentic. Later amendments need a new consolidated version and a re-index. The agent states one application date (high-risk rules for Annex III systems from 2 December 2027), not every date in Article 113.
+- The agent asks about four of the prohibited practices in Article 5(1), plus the two added in 2026 for systems that generate content, not all of them, and does not check AI in regulated products (Annex I, Article 6(1)) or general-purpose AI models. Every report lists this.
 - Grounding checks that a quote exists and, for a "no", that it is negative, not that it is about the right fact. A person now confirms every prohibited "yes", but 4 wrong facts were still used without asking in the evaluation (none changed a result).
-- 10 use cases show the pattern, not a reliable rate; the set needs to grow. On these cases `gpt-4.1-mini` made no mistake that changed a result, which says more about the size of the set than about the model.
+- 12 use cases show the pattern, not a reliable rate; the set needs to grow. On these cases `gpt-4.1-mini` made no mistake that changed a result, which says more about the size of the set than about the model.
 - `gpt-4.1-mini` version 2025-04-14 is marked *Legacy* by Azure and retires in April 2027; the comparison has to be repeated with its successor.
 - The HTTP API still uses the local model only; Azure OpenAI is available from the command line.
 - The agent keeps paused assessments in memory: they are lost if the process stops. A persistent checkpointer is the step before it goes into the API.
@@ -396,12 +402,11 @@ A tool for compliance questions should not leak data itself, so these are defaul
 
 ## What's next
 
-1. **The amended AI Act:** parse the consolidated text that includes Regulation (EU) 2026/1744, check the parser against its structure, and update the rules for the new prohibited practices.
-2. **The agent in the API:** start, answer and review endpoints, with a persistent checkpointer so paused assessments survive a restart.
-3. **More of Azure:** Azure OpenAI in the HTTP API, Azure AI Search as a second search backend, and the Azure setup as infrastructure as code (Bicep).
-4. **.NET integration:** a small C# client (Semantic Kernel) that calls the API.
-5. **Trust:** a per-sentence faithfulness check, 40 test cases, pinned images, authentication for Qdrant.
-6. **Later:** serving the model with vLLM on a rented GPU, measured against Ollama.
+1. **The agent in the API:** start, answer and review endpoints, with a persistent checkpointer so paused assessments survive a restart.
+2. **More of Azure:** Azure OpenAI in the HTTP API, Azure AI Search as a second search backend, and the Azure setup as infrastructure as code (Bicep).
+3. **.NET integration:** a small C# client (Semantic Kernel) that calls the API.
+4. **Trust:** a per-sentence faithfulness check, 40 test cases, pinned images, authentication for Qdrant.
+5. **Later:** serving the model with vLLM on a rented GPU, measured against Ollama.
 
 ## Disclaimer
 
@@ -409,7 +414,7 @@ A tool for compliance questions should not leak data itself, so these are defaul
 
 **Not legal advice.** The results are drafts for a qualified person, for example from legal, data protection or IT security, and they can be incomplete or wrong. Do not rely on them without such a review. Only the texts published in the Official Journal of the European Union are authentic, and the law and its guidance can change after the version this tool has downloaded.
 
-**What the numbers mean.** All measurements come from small test sets that I wrote myself: 20 questions and 10 invented use cases. They show how the approach behaves on those cases, not how any model or product performs in general. Results can differ with other cases, prompts, settings, model versions or hardware, and hosted models change over time.
+**What the numbers mean.** All measurements come from small test sets that I wrote myself: 20 questions and 12 invented use cases. They show how the approach behaves on those cases, not how any model or product performs in general. Results can differ with other cases, prompts, settings, model versions or hardware, and hosted models change over time.
 
 **Cloud models.** Azure OpenAI and NVIDIA's hosted models were used only with invented descriptions, under each provider's own terms; NVIDIA's free tier is for prototyping and testing. Do not send personal, confidential or customer data to a cloud model through this tool.
 
@@ -419,6 +424,9 @@ A tool for compliance questions should not leak data itself, so these are defaul
 
 ## Sources and licences
 
-- **Legal texts:** © European Union, [EUR-Lex](https://eur-lex.europa.eu/). Regulation (EU) 2024/1689 (AI Act) and Regulation (EU) 2016/679 (GDPR). Reuse is authorised provided the source is acknowledged, under Commission Decision 2011/833/EU. The AI Act was amended by Regulation (EU) 2026/1744; this project uses the original 2024 text for now (see [Known limits](#known-limits)). Only the Official Journal of the European Union is authentic. The texts are not redistributed here.
+- **Legal texts:** © European Union, [EUR-Lex](https://eur-lex.europa.eu/). Regulation (EU) 2024/1689 (AI Act) and Regulation (EU) 2016/679 (GDPR). Reuse is authorised provided the source is acknowledged, under Commission Decision 2011/833/EU. The AI Act is used in the EUR-Lex consolidated version of 27 July 2026 (CELEX 02024R1689-20260727), which includes the amendments by Regulation (EU) 2026/1744; consolidated versions are documentation only and have no legal effect. Only the Official Journal of the European Union is authentic. The texts are not redistributed here.
 - **Model:** Llama 3.2 3B is used under the Llama 3.2 Community License and Acceptable Use Policy. The policy's restriction for people and companies in the EU applies to the multimodal (vision) models, not to the 1B and 3B text models.
+- **Embedding and reranking models:** downloaded from Hugging Face when first used, each under its own licence shown on its model page. They are not redistributed here.
+- **Azure OpenAI:** optional; used through my own Azure subscription under Microsoft's product terms. Only invented descriptions were sent.
+- **NVIDIA hosted models:** optional; the Nemotron models were called through NVIDIA's API catalog (build.nvidia.com) under the NVIDIA Developer Program, whose free tier is for prototyping and testing, and under the terms shown on each model's page. Only invented descriptions were sent. No model weights are redistributed here.
 - **Code:** MIT, see [LICENSE](LICENSE).

@@ -130,9 +130,10 @@ def test_assess_interactive_saves_an_approved_report(tmp_path, monkeypatch, caps
     monkeypatch.setattr(cli, "assessment_store", lambda settings: store)
     monkeypatch.setattr(cli, "make_extractor", lambda settings, **kw: lambda d: Facts(role="deployer"))
     monkeypatch.setattr(cli, "wait_for_ollama", lambda url: None)
-    # role (Enter accepts the suggestion), 4 prohibited practices, area (typed by the person), interacts,
-    # generates, personal data; then approve and a note
-    replies = iter(["", "n", "n", "n", "n", "none", "y", "y", "n", "y", "checked"])
+    # round 1: role (Enter accepts the suggestion), 4 prohibited practices, generates, area (typed by the person),
+    # interacts, personal data; round 2: the 2 prohibitions that apply once it generates content;
+    # then approve and a note
+    replies = iter(["", "n", "n", "n", "n", "y", "none", "y", "n", "n", "n", "y", "checked"])
     monkeypatch.setattr("builtins.input", lambda prompt="": next(replies))
     assert cli.main(["assess", "A website chatbot for product questions."]) == 0
     out = capsys.readouterr().out
@@ -161,8 +162,8 @@ def test_assess_eval_reports_both_numbers(tmp_path, monkeypatch, capsys):
     monkeypatch.setattr(cli, "wait_for_ollama", lambda url: None)
     assert cli.main(["assess-eval"]) == 0
     out = capsys.readouterr().out
-    assert "Rules with the correct facts: 10 of 10" in out
-    assert out.count("Risk class right: 10 of 10") == 3  # plain trusted, grounded trusted, grounded confirmed
+    assert "Rules with the correct facts: 12 of 12" in out
+    assert out.count("Risk class right: 12 of 12") == 3  # plain trusted, grounded trusted, grounded confirmed
     assert "plain form, trusted: 0 facts filled in wrongly, 0 of them asked and corrected; used without asking: 0" in out
 
 

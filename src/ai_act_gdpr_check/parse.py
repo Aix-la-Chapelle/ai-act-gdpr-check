@@ -20,15 +20,17 @@ MAX_CHARS = 1500  # keep chunks short: on a laptop CPU the prompt length is the 
 ROMAN = ["I", "II", "III", "IV", "V", "VI", "VII", "VIII", "IX", "X", "XI", "XII", "XIII",
          "XIV", "XV", "XVI", "XVII", "XVIII", "XIX", "XX"]
 
-RE_ARTICLE = re.compile(r"^Article (\d+)$")
+RE_ARTICLE = re.compile(r"^Article (\d+)([a-z]?)$")
 RE_ANNEX = re.compile(r"^ANNEX ([IVXL]+)$")
 RE_CHAPTER = re.compile(r"^CHAPTER ([IVXL]+)$")
 RE_SECTION = re.compile(r"^SECTION (\d+|[IVXL]+)$", re.IGNORECASE)
-RE_PARAGRAPH = re.compile(r"^(\d+)\.\s+(.+)$")
-RE_PARAGRAPH_ALONE = re.compile(r"^(\d+)\.$")
+RE_PARAGRAPH = re.compile(r"^(\d+)([a-z]?)\.\s+(.+)$")
+RE_PARAGRAPH_ALONE = re.compile(r"^(\d+[a-z]?)\.$")
 RE_POINT_ALONE = re.compile(r"^\((?:[a-z]{1,2}|[ivxl]+|\d+)\)$")
 RE_FOOTNOTE = re.compile(r"^\(\d+\)\s+OJ\b")
 RE_PAGE_FOOTER = re.compile(r"^(ELI: http\S+|ISSN \d{4}-\d{3}[\dX].*)$")
+# change markers in consolidated texts: ▼B (base act), ▼M1 (first amendment), ▼M1 —— (text deleted)
+RE_CHANGE_MARKER = re.compile(r"^[\u25ba\u25bc][A-Z]\d*\b")
 
 
 class ParseError(ValueError):
@@ -102,25 +104,26 @@ def text_to_lines(text: str) -> list[str]:
 
 def split_units(lines: list[str], src: Source) -> list[Unit]:
     """Walk the enacting terms and annexes; accept headings only in their expected order."""
+    lines = [l for l in lines if not RE_CHANGE_MARKER.match(l)]
     try:
-        start = next(i for i, l in enumerate(lines) if "HAVE ADOPTED THIS REGULATION" in l)
+        start = next(i for i, l in enumerate(lines) if src.start_marker in l)
     except StopIteration:
         raise ParseError(f"{src.key}: start of the articles not found; is this the regulation page?")
 
     units: list[Unit] = []
     current: Unit | None = None
     chapter = ""
-    next_article, next_annex = 1, 0
+    last_article, last_letter, next_annex = 0, "", 0
     i = start + 1
     while i < len(lines):
         line = lines[i]
         nxt = lines[i + 1] if i + 1 < len(lines) else ""
 
         m = RE_ARTICLE.match(line)
-        if m and int(m.group(1)) == next_article:
-            current = Unit("article", m.group(1), title=nxt, chapter=chapter)
+        if m and _next_article(last_article, last_letter, int(m.group(1)), m.group(2)):
+            current = Unit("article", m.group(1) + m.group(2), title=nxt.rstrip("'"), chapter=chapter)
             units.append(current)
-            next_article += 1
+            last_article, last_letter = int(m.group(1)), m.group(2)
             i += 2
             continue
 
@@ -154,6 +157,17 @@ def split_units(lines: list[str], src: Source) -> list[Unit]:
     return units
 
 
+def _next_article(last: int, last_letter: str, number: int, letter: str, gap: int = 0) -> bool:
+    """Headings must come in order: 4, then 4a (inserted by an amendment), then 5.
+
+    Used for articles and for paragraphs (1, 1a, 1b, 2). With gap=1, one number may be
+    missing: an amendment can delete a paragraph or point (for example Article 10(5))."""
+    if not letter:
+        return last + 1 <= number <= last + 1 + gap
+    expected = "a" if not last_letter else chr(ord(last_letter) + 1)
+    return number == last and letter == expected
+
+
 def _paragraphs(lines: list[str]) -> list[tuple[str, list[str]]]:
     """Group lines into numbered paragraphs; a lone point marker joins the line after it."""
     merged: list[str] = []
@@ -168,12 +182,12 @@ def _paragraphs(lines: list[str]) -> list[tuple[str, list[str]]]:
         merged.append(pending)
 
     groups: list[tuple[str, list[str]]] = []
-    expected = 1
+    last, last_letter = 0, ""
     for line in merged:
         m = RE_PARAGRAPH.match(line)
-        if m and int(m.group(1)) == expected:
-            groups.append((m.group(1), [line]))
-            expected += 1
+        if m and _next_article(last, last_letter, int(m.group(1)), m.group(2), gap=1):
+            groups.append((m.group(1) + m.group(2), [line]))
+            last, last_letter = int(m.group(1)), m.group(2)
         elif groups:
             groups[-1][1].append(line)
         else:

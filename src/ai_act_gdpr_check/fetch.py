@@ -19,8 +19,7 @@ import httpx
 from .sources import Source
 
 # Says what the tool is and where its code is; nothing about the person running it.
-USER_AGENT = "ai-act-gdpr-check/0.7.0 (+https://github.com/Aix-la-Chapelle/ai-act-gdpr-check)"
-MARKER = "HAVE ADOPTED THIS REGULATION"
+USER_AGENT = "ai-act-gdpr-check/0.8.0 (+https://github.com/Aix-la-Chapelle/ai-act-gdpr-check)"
 
 
 class FetchError(RuntimeError):
@@ -37,8 +36,9 @@ def manual_instructions(src: Source, raw_dir: Path) -> str:
     )
 
 
-def looks_like_regulation(html: str) -> bool:
-    return MARKER in html
+def looks_like_regulation(html: str, src: Source) -> bool:
+    """The page contains the text itself, not a bot check or an error page."""
+    return src.start_marker in html and "Article 1" in html
 
 
 def is_europa_host(url: str) -> bool:
@@ -62,7 +62,7 @@ def fetch(src: Source, raw_dir: Path, client: httpx.Client | None = None) -> Pat
 
     if not is_europa_host(str(resp.url)):
         raise FetchError(f"redirected away from europa.eu ({resp.url.host}); not saved.")
-    if resp.status_code != 200 or not looks_like_regulation(resp.text):
+    if resp.status_code != 200 or not looks_like_regulation(resp.text, src):
         raise FetchError(
             f"EUR-Lex did not return the regulation text "
             f"(HTTP {resp.status_code}). {manual_instructions(src, raw_dir)}"

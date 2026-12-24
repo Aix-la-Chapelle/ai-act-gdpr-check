@@ -68,7 +68,8 @@ def test_prohibited_wins_even_with_other_facts_unknown():
 
 
 def test_profiling_overrides_the_exception():
-    f = Facts(**NONE_PROHIBITED, area="employment", profiling="yes", only_narrow_or_preparatory_task="yes")
+    f = Facts(**NONE_PROHIBITED, generates_synthetic_content="no", area="employment", profiling="yes",
+              only_narrow_or_preparatory_task="yes")
     assert assess(f).risk_class == "high-risk"
 
 
@@ -90,6 +91,31 @@ def test_citations_are_narrowed_to_points_and_sentences(store):
     assert f["excerpt"].startswith("(f) inferring emotions")
     p = resolve(store, Ref("ai_act:art6:p3", quote_from="performs profiling"))
     assert p["excerpt"].startswith("Notwithstanding the first subparagraph")
+
+
+def test_nonconsensual_intimate_content_is_prohibited_with_the_amended_refs(store):
+    f = Facts(**NONE_PROHIBITED, role="provider", generates_synthetic_content="yes",
+              nonconsensual_intimate_content="yes", child_sexual_abuse_material="no")
+    a = assess(f)
+    assert a.risk_class == "prohibited"
+    refs = {(r.chunk, r.point) for x in a.findings for r in x.refs}
+    assert ("ai_act:art5:p1", "(ba)") in refs and ("ai_act:art5:p1a", "") in refs
+    assert all(resolve(store, Ref(cid, pt))["found"] for cid, pt in refs)
+
+
+def test_unknown_generation_leaves_the_new_prohibitions_open():
+    f = Facts(**NONE_PROHIBITED, role="deployer", area="none", interacts_with_people="no", personal_data="no")
+    a = assess(f)
+    assert a.risk_class == "undetermined" and "generates_synthetic_content" in a.open_facts
+
+
+def test_high_risk_states_the_amended_application_date(store):
+    f = Facts(**NONE_PROHIBITED, role="deployer", generates_synthetic_content="no", area="employment",
+              profiling="yes", interacts_with_people="no", personal_data="no")
+    a = assess(f)
+    dated = [x for x in a.findings if "2 December 2027" in x.text]
+    assert dated and dated[0].refs[0].chunk == "ai_act:art113"
+    assert resolve(store, dated[0].refs[0])["found"]
 
 
 def test_missing_citation_is_flagged_not_hidden(store):

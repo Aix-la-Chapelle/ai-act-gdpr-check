@@ -1,7 +1,8 @@
 """The legal checks as code: deterministic, testable, every finding tied to exact articles.
 
 The model never decides the risk class. It only extracts facts; these rules apply the
-AI Act and GDPR to them in a fixed order: prohibited practices (Article 5), high-risk
+AI Act (consolidated text of 27 July 2026, as amended by Regulation (EU) 2026/1744) and
+GDPR to them in a fixed order: prohibited practices (Article 5), high-risk
 use cases (Article 6(2) and Annex III, then the Article 6(3) exception and its profiling
 rule), transparency (Article 50), then GDPR. Annex I (AI in regulated products) and
 general-purpose AI models are out of scope and listed as such in every report.
@@ -11,7 +12,7 @@ from __future__ import annotations
 
 from dataclasses import dataclass, field
 
-from .facts import ANNEX_III, PROHIBITED_FIELDS, Facts, needed
+from .facts import ANNEX_III, GENERATIVE_PROHIBITED_FIELDS, PROHIBITED_FIELDS, Facts, needed
 
 
 @dataclass(frozen=True)
@@ -45,6 +46,15 @@ PROHIBITED: dict[str, tuple[str, str]] = {
     "realtime_biometric_id_for_law_enforcement": (
         "Real-time remote biometric identification in public spaces for law enforcement is prohibited, "
         "with narrow exceptions.", "(h)"),
+    "nonconsensual_intimate_content": (
+        "Generating or manipulating realistic intimate or sexually explicit material of an identifiable person "
+        "without their explicit consent is prohibited (since 2 December 2026). For a provider this applies when it "
+        "is the intended purpose, or when such output is reasonably foreseeable without adequate safeguards; for a "
+        "deployer, when the system is used for it.", "(ba)"),
+    "child_sexual_abuse_material": (
+        "Generating or manipulating child sexual abuse material is prohibited (since 2 December 2026). For a "
+        "provider this applies when it is the intended purpose, or when such output is reasonably foreseeable "
+        "without adequate safeguards; for a deployer, when the system is used for it.", "(bb)"),
 }
 
 CLASSES = ("prohibited", "high-risk", "not high-risk (Article 6(3) exception)", "transparency obligations",
@@ -53,13 +63,23 @@ CLASSES = ("prohibited", "high-risk", "not high-risk (Article 6(3) exception)", 
 
 def assess(f: Facts) -> Assessment:
     findings: list[Finding] = []
-    unknown = [n for n in PROHIBITED_FIELDS if getattr(f, n) == "unknown"]
+    # the newer prohibitions only concern systems that generate or manipulate content
+    if f.generates_synthetic_content == "no":
+        checked = list(PROHIBITED_FIELDS)
+    else:
+        checked = [*PROHIBITED_FIELDS, *GENERATIVE_PROHIBITED_FIELDS]
+    unknown = [n for n in checked if getattr(f, n) == "unknown"]
+    if f.generates_synthetic_content == "unknown":
+        unknown.append("generates_synthetic_content")
 
     # 1. Prohibited practices
-    hits = [n for n in PROHIBITED_FIELDS if getattr(f, n) == "yes"]
+    hits = [n for n in checked if getattr(f, n) == "yes"]
     for n in hits:
         text, point = PROHIBITED[n]
-        findings.append(Finding("Prohibited practices", text, [Ref("ai_act:art5:p1", point)]))
+        refs = [Ref("ai_act:art5:p1", point)]
+        if n in GENERATIVE_PROHIBITED_FIELDS:
+            refs.append(Ref("ai_act:art5:p1a"))  # when the prohibition applies to providers and deployers
+        findings.append(Finding("Prohibited practices", text, refs))
     if hits:
         risk = "prohibited"
     elif unknown:
@@ -117,6 +137,8 @@ def assess(f: Facts) -> Assessment:
 
     # 4. Obligations
     if risk == "high-risk":
+        findings.append(Finding("Obligations", "The requirements for high-risk AI systems in Annex III apply from "
+                                "2 December 2027.", [Ref("ai_act:art113", "(c)")]))
         if f.role == "provider":
             findings.append(Finding("Obligations", "Provider obligations for high-risk AI systems apply.",
                                     [Ref("ai_act:art16")]))
@@ -124,8 +146,8 @@ def assess(f: Facts) -> Assessment:
             findings.append(Finding("Obligations", "Deployer obligations apply, including use according to the "
                                     "instructions and human oversight.", [Ref("ai_act:art26:p1")]))
     if risk != "prohibited" and f.role in ("provider", "deployer"):
-        findings.append(Finding("Obligations", "Staff who operate or use the system need sufficient AI literacy.",
-                                [Ref("ai_act:art4")]))
+        findings.append(Finding("Obligations", "Take measures to support the AI literacy of staff who operate or "
+                                "use the system.", [Ref("ai_act:art4:p1")]))
 
     # 5. GDPR
     if f.personal_data == "yes":

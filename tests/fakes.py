@@ -54,10 +54,16 @@ def law_chunks():
         return chunk(cid, text, title, citation=f"{name}, {rest}")
     out = [
         c("ai_act:art5:p1", "1. The following AI practices shall be prohibited:\n(a) manipulative techniques;\n"
-          "(b) exploiting vulnerabilities;\n(c) social scoring of natural persons;"),
-        c("ai_act:art5:p1:2", "(d) predictive policing;\n(e) untargeted scraping of facial images;"),
+          "(b) exploiting vulnerabilities;"),
+        c("ai_act:art5:p1:2", "(ba) generating intimate material of an identifiable person without consent;\n"
+          "(bb) generating child sexual abuse material;\n(c) social scoring of natural persons;\n"
+          "(d) predictive policing;\n(e) untargeted scraping of facial images;"),
         c("ai_act:art5:p1:3", "(f) inferring emotions of a natural person in the areas of workplace and "
           "education institutions;\n(g) biometric categorisation;\n(h) real-time remote biometric identification;"),
+        c("ai_act:art5:p1a", "1a. The prohibitions in points (ba) and (bb) apply to providers where that is the "
+          "intended purpose or a reasonably foreseeable output, and to deployers that use the system for it."),
+        c("ai_act:art113", "This Regulation shall apply from 2 August 2026.\nHowever:\n(c) Chapter III, Sections 1, "
+          "2 and 3 shall apply from 2 December 2027 as regards Annex III."),
         c("ai_act:art6:p3", "3. By derogation from paragraph 2, an AI system referred to in Annex III shall not be "
           "considered to be high-risk where it does not pose a significant risk.\nNotwithstanding the first "
           "subparagraph, an AI system shall always be considered to be high-risk where the AI system performs "
@@ -66,7 +72,7 @@ def law_chunks():
           "assessment."),
         c("ai_act:art16", "Providers of high-risk AI systems shall: (a) ensure compliance;"),
         c("ai_act:art26:p1", "1. Deployers of high-risk AI systems shall use them in accordance with instructions."),
-        c("ai_act:art4", "Providers and deployers of AI systems shall take measures to ensure AI literacy."),
+        c("ai_act:art4:p1", "1. Providers and deployers of AI systems shall take measures to support AI literacy."),
         c("gdpr:art6:p1", "1. Processing shall be lawful only if at least one of the following applies:"),
         c("gdpr:art9:p1", "1. Processing of special categories of personal data shall be prohibited."),
         c("gdpr:art22:p1", "1. The data subject shall have the right not to be subject to a decision based solely "
