@@ -4,7 +4,7 @@ Checks an AI idea against the **EU AI Act** and the **GDPR**, shows the exact ar
 
 *One of three projects with one idea: AI does the work, code sets the limits, a person decides, and I measure whether it works. [1. Make it useful (upfitter-visualizer)](https://github.com/Aix-la-Chapelle/upfitter-visualizer) · [2. Make it safe (flux-mcp)](https://github.com/Aix-la-Chapelle/flux-mcp) · **3. Make it allowed (ai-act-gdpr-check)***
 
-> **Not legal advice.** Everything this tool produces is a draft for a reviewer, for example from legal, data protection or IT security. Only the texts published in the Official Journal of the European Union are authentic.
+> **Not legal advice.** Everything this tool produces is a draft for a reviewer, for example from legal, data protection or IT security. Only the texts published in the Official Journal of the European Union are authentic. See the [Disclaimer](#disclaimer).
 
 ## Results at a glance
 
@@ -317,16 +317,18 @@ So the same pattern as with the local model holds: a fast model plus code checks
 
 ### Pilot KPIs
 
-What a pilot with a business unit would report. No time savings are claimed until they are measured with real reviewers.
+**If a company tried this assistant for real, how would we know it is worth it?** A pilot means a real team, for example a compliance department, using the tool for a few weeks. These are the numbers such a pilot should report. Some I could measure myself; the most important ones need real reviewers, so I do not claim them yet.
 
-| KPI | How to measure | Measured so far |
+| What we want to know | How to measure it | What I have measured so far |
 |---|---|---|
-| Time to a first draft | Wall-clock time per question or assessment | 36.7 s for one cited answer on a laptop CPU |
-| Retrieval quality | hit@4 on the labelled questions | 0.70 (14 of 20) with `hybrid` |
-| Risk-class accuracy | Share of labelled use cases classified correctly | Rules with correct facts: 10 of 10. Trusting `llama3.2:3b`: 5 of 10 with the plain form, 9 of 10 with the grounded form, 10 of 10 when a prohibited "yes" is also confirmed. `gpt-4.1-mini` on Azure: 10 of 10 in every mode |
-| Reviewer time saved | Reviewer minutes per assessment with and without the draft, same cases | Not yet (needs reviewers) |
-| Draft acceptance | Share of drafts accepted without major changes | Not yet |
-| Wrong-but-cited rate | Share of answers whose citation does not support the claim | Not yet (needs a faithfulness check) |
+| How fast does it produce a first draft? | Time from question to a cited answer | 36.7 s for one cited answer on a laptop CPU |
+| Does search find the right article? | How often the right article is among the 4 sources the model sees | 14 of 20 test questions |
+| Is the final risk class right? | Share of the 10 test cases classified correctly | Up to 10 of 10 with every model tested: the small local model needs the code checks to get there (5 of 10 without them); `gpt-4.1-mini` on Azure and NVIDIA's Nemotron reach it as well |
+| Does it save the reviewer time? | Minutes a reviewer needs per assessment, with and without the draft, on the same cases | Not yet: this needs real reviewers |
+| Do reviewers accept the drafts? | Share of drafts accepted without major changes | Not yet: this needs real reviewers |
+| Does every citation really support its claim? | Share of answers whose cited source does not back up what is said | Not yet: this needs a separate faithfulness check |
+
+The last three rows are what a business would decide on. Until they are measured, the honest claim is that the assistant is accurate on a small test set, not that it saves time.
 
 ### A small PyTorch model, MLflow and ONNX
 
@@ -403,7 +405,17 @@ A tool for compliance questions should not leak data itself, so these are defaul
 
 ## Disclaimer
 
-Personal project, not affiliated with or endorsed by the European Union or any company named here. It is not legal advice, and its results can be incomplete or wrong. Have a qualified person check them before you rely on them.
+**A personal project.** I built it in my own time, with my own equipment and accounts, as a learning and portfolio project. It is not connected to any employer, client or customer, and it contains no data, code or information from any of them.
+
+**Not legal advice.** The results are drafts for a qualified person, for example from legal, data protection or IT security, and they can be incomplete or wrong. Do not rely on them without such a review. Only the texts published in the Official Journal of the European Union are authentic, and the law and its guidance can change after the version this tool has downloaded.
+
+**What the numbers mean.** All measurements come from small test sets that I wrote myself: 20 questions and 10 invented use cases. They show how the approach behaves on those cases, not how any model or product performs in general. Results can differ with other cases, prompts, settings, model versions or hardware, and hosted models change over time.
+
+**Cloud models.** Azure OpenAI and NVIDIA's hosted models were used only with invented descriptions, under each provider's own terms; NVIDIA's free tier is for prototyping and testing. Do not send personal, confidential or customer data to a cloud model through this tool.
+
+**No affiliation.** Not affiliated with, sponsored or endorsed by the European Union, Microsoft, NVIDIA, Anthropic, Meta, Ollama, Qdrant or any other organisation or product named here. Names and trademarks belong to their owners and are used only to describe what was tested.
+
+**No warranty.** The software is provided as is, under the MIT licence, without warranty of any kind. Use it at your own risk.
 
 ## Sources and licences
 
