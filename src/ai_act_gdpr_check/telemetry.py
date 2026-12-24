@@ -28,7 +28,7 @@ except ImportError:  # pragma: no cover - depends on the environment
     _tracer = None
 
 ALLOWED = {"operation", "model", "provider", "seconds", "input_tokens", "output_tokens", "ok", "refused",
-           "citations_ok", "error"}
+           "citations_ok", "support_flagged", "error"}
 
 
 def setup() -> str | None:

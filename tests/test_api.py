@@ -110,3 +110,10 @@ def test_compose_service_names_only_when_allowed():
     assert check_service_url("http://ollama:11434", "OLLAMA_URL", frozenset({"ollama"})) == "http://ollama:11434"
     with pytest.raises(ConfigError):
         check_service_url("http://evil.example:11434", "OLLAMA_URL", frozenset({"ollama"}))
+
+
+def test_ask_returns_the_support_check_per_sentence():
+    with make_client(reply="Within 48 hours [1].") as c:
+        body = c.post("/ask", json={"question": "How fast must a data breach be notified?"}).json()
+    assert body["citations_ok"]
+    assert body["support"][0]["flagged"] and body["support"][0]["missing_figures"] == ["48"]

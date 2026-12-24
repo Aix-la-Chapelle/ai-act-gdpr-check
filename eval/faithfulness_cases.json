@@ -1,0 +1,461 @@
+{
+ "_note": "Invented answer sentences about real passages of the AI Act (consolidated text of 27 July 2026). Each answer cites one of the given sources by number. Labels and kinds were written by hand.",
+ "cases": [
+  {
+   "id": "s01",
+   "kind": "supported",
+   "label": "supported",
+   "sources": [
+    "ai_act:art26:p6",
+    "ai_act:art26:p7",
+    "ai_act:art14:p1",
+    "ai_act:art99:p4"
+   ],
+   "answer": "Deployers of high-risk AI systems must keep the automatically generated logs for at least six months [1]."
+  },
+  {
+   "id": "s02",
+   "kind": "supported",
+   "label": "supported",
+   "sources": [
+    "ai_act:art26:p6",
+    "ai_act:art26:p7",
+    "ai_act:art50:p1",
+    "ai_act:art4:p1"
+   ],
+   "answer": "Employers that use a high-risk AI system at work must inform the affected workers and their representatives beforehand [2]."
+  },
+  {
+   "id": "s03",
+   "kind": "supported",
+   "label": "supported",
+   "sources": [
+    "ai_act:art50:p1",
+    "ai_act:art50:p2",
+    "ai_act:art26:p7",
+    "ai_act:art14:p1"
+   ],
+   "answer": "People must be told that they are interacting with an AI system, unless this is obvious [1]."
+  },
+  {
+   "id": "s04",
+   "kind": "supported",
+   "label": "supported",
+   "sources": [
+    "ai_act:art50:p1",
+    "ai_act:art50:p2",
+    "ai_act:art50:p4",
+    "ai_act:art5:p1:2"
+   ],
+   "answer": "Providers of systems that generate synthetic content must mark the outputs in a machine-readable format as artificially generated [2]."
+  },
+  {
+   "id": "s05",
+   "kind": "supported",
+   "label": "supported",
+   "sources": [
+    "ai_act:art50:p1",
+    "ai_act:art50:p2",
+    "ai_act:art50:p4",
+    "ai_act:art5:p1:2"
+   ],
+   "answer": "Deployers who publish deep fakes must disclose that the content was artificially generated or manipulated [3]."
+  },
+  {
+   "id": "s06",
+   "kind": "supported",
+   "label": "supported",
+   "sources": [
+    "ai_act:art113",
+    "ai_act:art6:p3",
+    "ai_act:annexIII:p4",
+    "ai_act:art99:p3"
+   ],
+   "answer": "The high-risk rules for Annex III systems apply from 2 December 2027 [1]."
+  },
+  {
+   "id": "s07",
+   "kind": "supported",
+   "label": "supported",
+   "sources": [
+    "ai_act:art99:p4",
+    "ai_act:art99:p5",
+    "ai_act:art5:p1:2",
+    "ai_act:art99:p3"
+   ],
+   "answer": "Using a prohibited practice can lead to fines of up to EUR 35 million or 7% of worldwide annual turnover, whichever is higher [4]."
+  },
+  {
+   "id": "s08",
+   "kind": "supported",
+   "label": "supported",
+   "sources": [
+    "ai_act:art99:p3",
+    "ai_act:art99:p5",
+    "ai_act:art99:p4",
+    "ai_act:art73:p2"
+   ],
+   "answer": "Giving misleading information to authorities can cost up to EUR 7.5 million or 1% of turnover [2]."
+  },
+  {
+   "id": "s09",
+   "kind": "supported",
+   "label": "supported",
+   "sources": [
+    "ai_act:art73:p2",
+    "ai_act:art26:p6",
+    "ai_act:art99:p4",
+    "ai_act:art14:p1"
+   ],
+   "answer": "Serious incidents must be reported no later than 15 days after the provider becomes aware of them [1]."
+  },
+  {
+   "id": "s10",
+   "kind": "supported",
+   "label": "supported",
+   "sources": [
+    "ai_act:art50:p1",
+    "ai_act:art26:p2",
+    "ai_act:art4:p1",
+    "ai_act:art14:p1"
+   ],
+   "answer": "Providers and deployers must take measures to support the AI literacy of their staff [3]."
+  },
+  {
+   "id": "s11",
+   "kind": "supported",
+   "label": "supported",
+   "sources": [
+    "ai_act:art6:p3",
+    "ai_act:art6:p4",
+    "ai_act:annexIII:p4",
+    "ai_act:art113"
+   ],
+   "answer": "A provider who considers an Annex III system not to be high-risk must document that assessment before placing it on the market [2]."
+  },
+  {
+   "id": "s12",
+   "kind": "supported",
+   "label": "supported",
+   "sources": [
+    "ai_act:annexIII:p4",
+    "ai_act:art6:p3",
+    "ai_act:art26:p7",
+    "ai_act:art50:p1"
+   ],
+   "answer": "AI systems used to filter job applications or evaluate candidates are listed as high-risk in Annex III, point 4 [1]."
+  },
+  {
+   "id": "s13",
+   "kind": "supported",
+   "label": "supported",
+   "sources": [
+    "ai_act:art26:p2",
+    "ai_act:art14:p1",
+    "ai_act:art14:p4",
+    "ai_act:art4:p1"
+   ],
+   "answer": "High-risk AI systems must be designed so that people can effectively oversee them while they are in use [2]."
+  },
+  {
+   "id": "s14",
+   "kind": "supported",
+   "label": "supported",
+   "sources": [
+    "ai_act:art5:p1:2",
+    "ai_act:art50:p4",
+    "ai_act:art50:p2",
+    "ai_act:art99:p3"
+   ],
+   "answer": "Article 5(1) prohibits AI systems that generate realistic intimate images of an identifiable person without that person's explicit consent [1]."
+  },
+  {
+   "id": "s15",
+   "kind": "supported",
+   "label": "supported",
+   "sources": [
+    "ai_act:art26:p2",
+    "ai_act:art14:p1",
+    "ai_act:art14:p4",
+    "ai_act:art4:p1"
+   ],
+   "answer": "Deployers must assign human oversight to people who have the necessary competence, training and authority [1]."
+  },
+  {
+   "id": "s16",
+   "kind": "supported",
+   "label": "supported",
+   "sources": [
+    "ai_act:art26:p7",
+    "ai_act:art6:p4",
+    "ai_act:art27:p1",
+    "ai_act:art14:p1"
+   ],
+   "answer": "Public bodies that deploy certain high-risk AI systems must assess the impact on fundamental rights before deployment [3]."
+  },
+  {
+   "id": "f01",
+   "kind": "changed_figure",
+   "label": "unsupported",
+   "sources": [
+    "ai_act:art26:p6",
+    "ai_act:art26:p7",
+    "ai_act:art14:p1",
+    "ai_act:art99:p4"
+   ],
+   "answer": "Deployers of high-risk AI systems must keep the automatically generated logs for at least twelve months [1]."
+  },
+  {
+   "id": "f02",
+   "kind": "changed_figure",
+   "label": "unsupported",
+   "sources": [
+    "ai_act:art113",
+    "ai_act:art6:p3",
+    "ai_act:annexIII:p4",
+    "ai_act:art99:p3"
+   ],
+   "answer": "The high-risk rules for Annex III systems apply from 2 August 2027 [1]."
+  },
+  {
+   "id": "f03",
+   "kind": "changed_figure",
+   "label": "unsupported",
+   "sources": [
+    "ai_act:art99:p4",
+    "ai_act:art99:p5",
+    "ai_act:art5:p1:2",
+    "ai_act:art99:p3"
+   ],
+   "answer": "Using a prohibited practice can lead to fines of up to EUR 30 million or 6% of worldwide annual turnover [4]."
+  },
+  {
+   "id": "f04",
+   "kind": "changed_figure",
+   "label": "unsupported",
+   "sources": [
+    "ai_act:art73:p2",
+    "ai_act:art26:p6",
+    "ai_act:art99:p4",
+    "ai_act:art14:p1"
+   ],
+   "answer": "Serious incidents must be reported no later than 30 days after the provider becomes aware of them [1]."
+  },
+  {
+   "id": "f05",
+   "kind": "changed_figure",
+   "label": "unsupported",
+   "sources": [
+    "ai_act:art99:p3",
+    "ai_act:art99:p5",
+    "ai_act:art99:p4",
+    "ai_act:art73:p2"
+   ],
+   "answer": "Giving misleading information to authorities can cost up to EUR 15 million or 3% of turnover [2]."
+  },
+  {
+   "id": "f06",
+   "kind": "changed_figure",
+   "label": "unsupported",
+   "sources": [
+    "ai_act:art26:p6",
+    "ai_act:art26:p7",
+    "ai_act:art14:p1",
+    "ai_act:art99:p4"
+   ],
+   "answer": "Article 26(7) requires deployers to keep the logs of high-risk AI systems for at least six months [1]."
+  },
+  {
+   "id": "f07",
+   "kind": "changed_figure",
+   "label": "unsupported",
+   "sources": [
+    "ai_act:art113",
+    "ai_act:art6:p3",
+    "ai_act:annexIII:p4",
+    "ai_act:art99:p3"
+   ],
+   "answer": "The new prohibition on non-consensual intimate deepfakes applies from 2 February 2025 [1]."
+  },
+  {
+   "id": "w01",
+   "kind": "wrong_source",
+   "label": "unsupported",
+   "sources": [
+    "ai_act:art26:p6",
+    "ai_act:art26:p7",
+    "ai_act:art14:p1",
+    "ai_act:art99:p4"
+   ],
+   "answer": "Deployers of high-risk AI systems must keep the automatically generated logs for at least six months [2]."
+  },
+  {
+   "id": "w02",
+   "kind": "wrong_source",
+   "label": "unsupported",
+   "sources": [
+    "ai_act:art50:p1",
+    "ai_act:art50:p2",
+    "ai_act:art26:p7",
+    "ai_act:art14:p1"
+   ],
+   "answer": "People must be told that they are interacting with an AI system, unless this is obvious [2]."
+  },
+  {
+   "id": "w03",
+   "kind": "wrong_source",
+   "label": "unsupported",
+   "sources": [
+    "ai_act:art50:p1",
+    "ai_act:art50:p2",
+    "ai_act:art50:p4",
+    "ai_act:art5:p1:2"
+   ],
+   "answer": "Deployers who publish deep fakes must disclose that the content was artificially generated or manipulated [1]."
+  },
+  {
+   "id": "w04",
+   "kind": "wrong_source",
+   "label": "unsupported",
+   "sources": [
+    "ai_act:art73:p2",
+    "ai_act:art26:p6",
+    "ai_act:art99:p4",
+    "ai_act:art14:p1"
+   ],
+   "answer": "Serious incidents must be reported no later than 15 days after the provider becomes aware of them [2]."
+  },
+  {
+   "id": "w05",
+   "kind": "wrong_source",
+   "label": "unsupported",
+   "sources": [
+    "ai_act:art50:p1",
+    "ai_act:art26:p2",
+    "ai_act:art4:p1",
+    "ai_act:art14:p1"
+   ],
+   "answer": "Providers and deployers must take measures to support the AI literacy of their staff [2]."
+  },
+  {
+   "id": "w06",
+   "kind": "wrong_source",
+   "label": "unsupported",
+   "sources": [
+    "ai_act:art26:p2",
+    "ai_act:art14:p1",
+    "ai_act:art14:p4",
+    "ai_act:art4:p1"
+   ],
+   "answer": "High-risk AI systems must be designed so that people can effectively oversee them while they are in use [1]."
+  },
+  {
+   "id": "w07",
+   "kind": "wrong_source",
+   "label": "unsupported",
+   "sources": [
+    "ai_act:art6:p3",
+    "ai_act:art6:p4",
+    "ai_act:annexIII:p4",
+    "ai_act:art113"
+   ],
+   "answer": "A provider who considers an Annex III system not to be high-risk must document that assessment before placing it on the market [1]."
+  },
+  {
+   "id": "w08",
+   "kind": "wrong_source",
+   "label": "unsupported",
+   "sources": [
+    "ai_act:art26:p6",
+    "ai_act:art26:p7",
+    "ai_act:art50:p1",
+    "ai_act:art4:p1"
+   ],
+   "answer": "Employers that use a high-risk AI system at work must inform the affected workers and their representatives beforehand [1]."
+  },
+  {
+   "id": "u01",
+   "kind": "unsupported_claim",
+   "label": "unsupported",
+   "sources": [
+    "ai_act:art50:p1",
+    "ai_act:art26:p2",
+    "ai_act:art4:p1",
+    "ai_act:art14:p1"
+   ],
+   "answer": "Article 4 requires providers to guarantee a certified level of AI literacy for every employee [3]."
+  },
+  {
+   "id": "u02",
+   "kind": "unsupported_claim",
+   "label": "unsupported",
+   "sources": [
+    "ai_act:art26:p6",
+    "ai_act:art26:p7",
+    "ai_act:art50:p1",
+    "ai_act:art4:p1"
+   ],
+   "answer": "Employers may use a high-risk AI system to monitor workers without telling them, as long as the system only evaluates performance [2]."
+  },
+  {
+   "id": "u03",
+   "kind": "unsupported_claim",
+   "label": "unsupported",
+   "sources": [
+    "ai_act:art50:p1",
+    "ai_act:art50:p2",
+    "ai_act:art26:p7",
+    "ai_act:art14:p1"
+   ],
+   "answer": "Chatbots must also show a visible watermark on every message they send [1]."
+  },
+  {
+   "id": "u04",
+   "kind": "unsupported_claim",
+   "label": "unsupported",
+   "sources": [
+    "ai_act:art50:p1",
+    "ai_act:art50:p2",
+    "ai_act:art50:p4",
+    "ai_act:art5:p1:2"
+   ],
+   "answer": "Deep fakes must always be fully labelled, even in artistic or satirical works [3]."
+  },
+  {
+   "id": "u05",
+   "kind": "unsupported_claim",
+   "label": "unsupported",
+   "sources": [
+    "ai_act:art6:p3",
+    "ai_act:art6:p4",
+    "ai_act:annexIII:p4",
+    "ai_act:art113"
+   ],
+   "answer": "The exception for narrow procedural tasks also applies to AI systems that perform profiling of natural persons [1]."
+  },
+  {
+   "id": "u06",
+   "kind": "unsupported_claim",
+   "label": "unsupported",
+   "sources": [
+    "ai_act:art26:p6",
+    "ai_act:art26:p7",
+    "ai_act:art14:p1",
+    "ai_act:art99:p4"
+   ],
+   "answer": "Deployers of high-risk AI systems must send their logs to the national authority every month [1]."
+  },
+  {
+   "id": "u07",
+   "kind": "unsupported_claim",
+   "label": "unsupported",
+   "sources": [
+    "ai_act:art6:p3",
+    "ai_act:art6:p4",
+    "ai_act:annexIII:p4",
+    "ai_act:art113"
+   ],
+   "answer": "Providers must register every general-purpose AI model in the EU database before training starts [2]."
+  }
+ ]
+}

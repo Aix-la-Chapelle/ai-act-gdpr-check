@@ -52,6 +52,9 @@ class AskResponse(BaseModel):
     invalid_citations: list[int]
     sources: list[Source]
     stats: dict
+    support: list[dict] = Field(default_factory=list, description=(
+        "Per sentence: does the cited source support it? Figures (dates, amounts, Article references) are always "
+        "checked; support with AICHECK_SUPPORT_SCORER (default: word coverage). A flag asks for review; no flag is no proof"))
     notice: str = NOTICE
 
 
@@ -121,7 +124,7 @@ def create_app(make_service: Callable[[], Service], api_key: str | None = None) 
             raise HTTPException(status_code=503, detail=hint) from None
         return AskResponse(answer=ans.text, refused=ans.refused, citations_ok=ans.citations_ok,
                            cited=ans.cited, invalid_citations=ans.invalid, sources=sources(ans.hits),
-                           stats=ans.stats)
+                           stats=ans.stats, support=[c.to_dict() for c in ans.support])
 
     return app
 

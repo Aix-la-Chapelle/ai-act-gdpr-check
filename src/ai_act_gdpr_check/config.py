@@ -45,6 +45,7 @@ class Settings:
     strategy: str
     reranker: str
     top_k: int
+    support_scorer: str = "coverage"  # coverage, off, or a reranker key (faithfulness.py)
 
     @classmethod
     def from_env(cls) -> "Settings":
@@ -65,4 +66,5 @@ class Settings:
             strategy=e("AICHECK_STRATEGY", "hybrid"),
             reranker=e("AICHECK_RERANKER", "minilm-l6"),
             top_k=top_k,
+            support_scorer=e("AICHECK_SUPPORT_SCORER", "coverage"),
         )

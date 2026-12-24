@@ -17,8 +17,9 @@ Checks an AI idea against the **EU AI Act** and the **GDPR**, shows the exact ar
 | What fixed it? | Code that checks every quote against the case description, cross-checks with search, and one targeted question to a human reviewer: **10 of 10** correct, with fewer questions to the reviewer than checking every fact by hand. |
 | And a stronger cloud model? | `gpt-4.1-mini` on Azure OpenAI (EU region): 10 of 10, asking the reviewer 2.7 questions per case on average and taking about 1 second to read a case description. The whole test cost about 2 cents. |
 | And NVIDIA's hosted models? | Nemotron with reasoning on: 10 of 10, but close to a minute or more per description. Lightning with reasoning off: 2.5 s per description; it got one case wrong on its own, and the grounded form's code checks brought it back to **10 of 10** at 16 s. |
+| Does each cited source back up its sentence? | A check per sentence, new in 0.9.0. On 38 hand-labelled statements about the AI Act it caught all 7 changed dates and amounts, all 8 wrong source numbers and 4 of 7 claims the source does not make, without a false alarm on the 16 correct ones. It misses a sentence that contradicts its source in the source's own words. |
 | Can I train and ship my own model too? | Yes: a PyTorch classifier, tracked in MLflow and exported to ONNX, finds the right chapter of the law 47% of the time (against 19% by guessing), with identical answers after export (see [A small PyTorch model](#a-small-pytorch-model-mlflow-and-onnx)). |
-| Is it private and secure? | Runs locally by default, no telemetry, no secrets in the repo, non-root container, 134 automated tests without network access, CI on every push. |
+| Is it private and secure? | Runs locally by default, no telemetry, no secrets in the repo, non-root container, 146 automated tests without network access, CI on every push. |
 
 The model results above were measured with version 0.7.0: the first 10 test cases and the AI Act as published in 2024. Version 0.8.0 adds the 2026 amendments and two cases; for these, the rules were checked with the correct facts (12 of 12) and by automated tests, but the model runs were not repeated.
 
@@ -38,11 +39,12 @@ This project is my answer to that problem, built the way I would build it for pr
 4. **Measure before claiming.** Every design choice below was made on labelled data, and every number in this README was measured, including the failures.
 5. **Secure and private by default.** Local services, no telemetry, no data in logs, no secrets or legal texts in the repository.
 
-## Where it stands (version 0.8.0)
+## Where it stands (version 0.9.0)
 
 - Both regulations, taken from EUR-Lex and split into 1,145 citable pieces, one per article paragraph or annex point. The parser checks itself against the known structure of each law.
 - Hybrid search (meaning plus keywords) in a local Qdrant database, chosen by comparing five open embedding models and four search strategies on 20 test questions.
 - Cited answers from a local model (Ollama), with a citation check and a strict refusal rule, from the command line or an HTTP API (FastAPI) in Docker.
+- **A support check per sentence:** every date, amount and Article reference must appear in the cited source, and a source that was given but not cited must not fit the sentence clearly better. Flags go to the reviewer (see [Does each source support its sentence?](#does-each-source-support-its-sentence)).
 - An agent (LangGraph) that checks an AI use case step by step: prohibited practices, the high-risk list, the exception and its profiling rule, transparency, GDPR. It ends with a cited draft report that a reviewer approves or rejects.
 - The same answers and agent on **Azure OpenAI** as an opt-in alternative to the local model (`AICHECK_LLM=azure`), measured on the same tests.
 - **Telemetry without content:** every model call can be recorded with model, duration, tokens and outcome, never the question or answer, and sent as OpenTelemetry spans (for example to Azure Monitor).
@@ -58,7 +60,7 @@ This project is my answer to that problem, built the way I would build it for pr
 - **Finding the right article is not the hard part; ranking it is.** The correct article is among the top 20 results for 18 or 19 of 20 questions, but among the top 4 (what the model actually sees) for at most 14. Many legal articles sound alike: asked about the obligations of companies that *use* a high-risk system, vector search returned Article 25 instead of Article 26.
 - **Meaning and keywords fail on different questions, so I use both.** Vector search found the start date of the AI Act; keyword search missed it. Keyword search found the definition of an "AI system"; vector search missed it. Combined: 14 of 20, against 13 for vectors and 11 for keywords alone. A larger embedding model did not do better.
 - **On a laptop CPU, reading the sources costs more time than writing the answer.** One question: 905 prompt tokens read in 23.6 s, a 53-token answer written in 6.2 s. So the pieces are kept short (at most 1,500 characters) and only the best 4 go to the model.
-- **A citation check catches invented sources, not wrong attribution.** In a real API answer, the model stated facts from sources [2] and [3] but cited only [1]. The check passed. That is why I call it a *citation* check, not verification.
+- **A citation check catches invented sources, not wrong attribution.** In a real API answer, the model stated facts from sources [2] and [3] but cited only [1]. The check passed. That is why I call it a *citation* check, not verification. Version 0.9.0 adds a second check for exactly this case: it compares each sentence with every source it was given, so a sentence that fits [2] but cites [1] is flagged.
 - **A small model answering in one go stops at the first fitting source.** Asked whether CV-screening software is high-risk, it cited Annex III, point 4, but ignored the Article 6(3) exception and its profiling rule in the same sources. That is why the legal steps are code.
 - **A small model cannot even be trusted to fill in a form.** Told to answer "unknown" when the description does not say, it still filled in 19 facts wrongly across 10 cases. A wrong fact is worse than an empty one: it skips the question that would have caught it. Having a person confirm every fact fixed the result but cost 11 questions and 17 corrections per run. Requiring evidence quotes checked by code fixed most of it instead, and one targeted question closed the rest (see [The agent](#the-agent)).
 - **Checking that a quote exists is not checking that it supports the answer.** The last miss came from real quotes about the wrong thing. The fix was not more checking everywhere, but a person on the one kind of answer that decides a result alone.
@@ -80,6 +82,7 @@ This project is my answer to that problem, built the way I would build it for pr
 4. **Hybrid search** (`store.py`, `retrieve.py`). Both searches run, and Qdrant merges them with reciprocal rank fusion, which uses rank positions rather than raw scores, because the two scores are on different scales. The best 4 pieces go on.
 5. **Answer** (`answer.py`). The local model (`llama3.2:3b` in Ollama) gets the numbered sources and strict rules: use only these, cite them as [1], [2], and if they do not answer the question, reply exactly `NO SOURCE FOUND`. Temperature 0, so the same question gives the same answer.
 6. **Check** (`answer.py`). If the answer cites nothing, or cites a source it was not given, the citation check fails. Only the exact refusal counts as a refusal.
+7. **Check each sentence against its sources** (`faithfulness.py`). Code compares the dates, amounts, numbers and Article references of every sentence with the sources it cites. A scorer then rates how well each of the given sources fits the sentence: by default the share of the sentence's words found in a source (no model needed), optionally a small cross-encoder (`AICHECK_SUPPORT_SCORER=minilm-l6`). A sentence is flagged when a figure is missing, when an uncited source fits clearly better, or when even the best cited source fits poorly.
 
 **Measuring** (`evaluate.py`, [`eval/retrieval_questions.json`](eval/retrieval_questions.json)): 20 questions worded as a business user would ask them, each with the article a correct search must return. I checked every expected answer against the parsed texts before using it.
 
@@ -139,7 +142,7 @@ sudo docker compose --profile app up -d --build
 |---|---|
 | `GET /health` | Whether Qdrant, the index and Ollama are ready |
 | `POST /search` | `{"question": "...", "k": 4}` → numbered sources with citation, title, score, URL and text |
-| `POST /ask` | Same input → answer, citation check result, the sources and timings, plus the notice that it is a draft for human review |
+| `POST /ask` | Same input → answer, citation check result, the support check per sentence, the sources and timings, plus the notice that it is a draft for human review |
 
 ```bash
 curl -s http://127.0.0.1:8000/ask -H "Content-Type: application/json" \
@@ -155,6 +158,14 @@ aicheck eval --embedder arctic-s,bge-base --strategy dense,bm25,hybrid,hybrid+re
 ```
 
 It prints, per model and strategy, how often the right article comes first (hit@1), is among the 4 sources the model sees (hit@4), or is among 20 candidates (hit@20), plus MRR, time per query and every miss. Details go to `out/eval/`, which git ignores.
+
+**Measure the support check:**
+
+```bash
+aicheck support-eval --scorer coverage,minilm-l6
+```
+
+It needs only the parsed texts (`aicheck parse`), not Qdrant or a model service. For each scorer it prints how many wrong statements were caught, how many correct ones were flagged, and a sweep of other thresholds.
 
 **6. Check a use case with the agent** (use invented or anonymised descriptions):
 
@@ -272,6 +283,22 @@ With 20 questions, one question is 0.05, so small differences are noise. Growing
 
 **The API in Docker:** the image builds in about 1 minute; `/health` reported Qdrant, the index (1,078 pieces) and Ollama ready; port 8000 listened on `127.0.0.1` only.
 
+### Does each source support its sentence?
+
+The citation check above only confirms that an answer cites sources it was given. The support check (`faithfulness.py`, version 0.9.0) goes one step further, sentence by sentence. To measure it, I wrote 38 answer sentences about real passages of the amended AI Act ([`eval/faithfulness_cases.json`](eval/faithfulness_cases.json)), each citing one of four given sources: 16 correct, 7 with a changed date, amount or Article reference, 8 citing the wrong source number, and 7 making a claim the source does not make. Measured on 24 December 2026 on the laptop:
+
+| Check | False alarms on correct sentences | Changed figures caught | Wrong source caught | Claims not in the source caught | Time per sentence |
+|---|---|---|---|---|---|
+| Figures only (code) | 0 of 16 | 6 of 7 | 2 of 8 | 0 of 7 | under 1 ms |
+| **Figures + word coverage (default)** | **0 of 16** | **7 of 7** | **8 of 8** | **4 of 7** | 17 ms |
+| Figures + cross-encoder `minilm-l6` | 0 of 16 | 7 of 7 | 8 of 8 | 1 of 7 | 285 ms |
+
+**What the numbers mean.** Comparing figures exactly is cheap and catches the most expensive mistake in a legal draft, a wrong date or fine, without any model. The one changed figure it missed is instructive: *"the new prohibition on intimate deepfakes applies from 2 February 2025"* cites Article 113, which does contain that date, for other chapters; the actual date for the new prohibition is 2 December 2026. Word coverage flagged it anyway, because the cited source says little about deepfakes. Comparing a sentence with all four sources catches a wrong source number reliably: the right source simply fits better.
+
+**What it misses.** The three claims that passed all reuse the source's own words: that providers must *guarantee* a level of AI literacy (the source says they need not), that the Article 6(3) exception covers profiling (the source says profiling is always high-risk), and that logs must be sent to the authority every month (an added duty). Counting shared words cannot see a contradiction. A natural language inference model, which judges whether one text follows from another, is the next thing to try, and a person stays the final check.
+
+**Caveats.** I wrote the correct sentences close to the wording of the law, which flatters word coverage, and I chose the thresholds on the same 38 sentences. Model-written answers paraphrase more, so expect more false alarms. The cross-encoder (`minilm-l6`) did no better: with its default thresholds it caught only 1 of the 7 claims, and the best thresholds in the sweep (a minimum score of 4.6) reached the same 19 of 22 as word coverage, while taking about 17 times as long. It was trained to rank web search results, not to judge whether a text supports a claim, so word coverage stays the default.
+
 ### The agent
 
 10 invented use cases (c01 to c10), `llama3.2:3b` on the laptop CPU, 17 December 2026, with version 0.4 and the AI Act as published in 2024. With the 2026 amendments in version 0.8.0, the rules get all 12 risk classes right given the correct facts; the model runs below were not repeated on the 12 cases.
@@ -332,7 +359,7 @@ So the same pattern as with the local model holds: a fast model plus code checks
 | Is the final risk class right? | Share of the 10 test cases classified correctly | Up to 10 of 10 with every model tested: the small local model needs the code checks to get there (5 of 10 without them); `gpt-4.1-mini` on Azure and NVIDIA's Nemotron reach it as well |
 | Does it save the reviewer time? | Minutes a reviewer needs per assessment, with and without the draft, on the same cases | Not yet: this needs real reviewers |
 | Do reviewers accept the drafts? | Share of drafts accepted without major changes | Not yet: this needs real reviewers |
-| Does every citation really support its claim? | Share of answers whose cited source does not back up what is said | Not yet: this needs a separate faithfulness check |
+| Does every citation really support its claim? | Share of answers whose cited source does not back up what is said | On 38 hand-written statements: 19 of 22 wrong ones flagged, no false alarms. Not yet measured on answers the model wrote itself |
 
 The last three rows are what a business would decide on. Until they are measured, the honest claim is that the assistant is accurate on a small test set, not that it saves time.
 
@@ -386,7 +413,7 @@ A tool for compliance questions should not leak data itself, so these are defaul
 
 ## Known limits
 
-- The citation check confirms that cited sources exist, not that they support the statement.
+- The support check flags, it does not prove. It misses a sentence that contradicts its source in the source's own words (3 of 7 such claims passed), and its thresholds were chosen on the same 38 statements it was measured on, which I wrote myself, close to the wording of the law. Answers that a model paraphrases more freely will score lower, so false alarms are likely to rise.
 - Long paragraphs are split at point boundaries, so a piece may start with a sub-point such as `(i)` without the point above it. Footnote markers such as `(12)` stay in the text. Recitals are not used yet.
 - 20 test questions are enough to see patterns, not to rank close results.
 - Qdrant runs without authentication, and the Docker images are not pinned to digests yet.
@@ -405,7 +432,7 @@ A tool for compliance questions should not leak data itself, so these are defaul
 1. **The agent in the API:** start, answer and review endpoints, with a persistent checkpointer so paused assessments survive a restart.
 2. **More of Azure:** Azure OpenAI in the HTTP API, Azure AI Search as a second search backend, and the Azure setup as infrastructure as code (Bicep).
 3. **.NET integration:** a small C# client (Semantic Kernel) that calls the API.
-4. **Trust:** a per-sentence faithfulness check, 40 test cases, pinned images, authentication for Qdrant.
+4. **Trust:** measure the support check on answers the models wrote themselves, a check for contradictions (a natural language inference model), 40 test cases, pinned images, authentication for Qdrant.
 5. **Later:** serving the model with vLLM on a rented GPU, measured against Ollama.
 
 ## Disclaimer
@@ -414,7 +441,7 @@ A tool for compliance questions should not leak data itself, so these are defaul
 
 **Not legal advice.** The results are drafts for a qualified person, for example from legal, data protection or IT security, and they can be incomplete or wrong. Do not rely on them without such a review. Only the texts published in the Official Journal of the European Union are authentic, and the law and its guidance can change after the version this tool has downloaded.
 
-**What the numbers mean.** All measurements come from small test sets that I wrote myself: 20 questions and 12 invented use cases. They show how the approach behaves on those cases, not how any model or product performs in general. Results can differ with other cases, prompts, settings, model versions or hardware, and hosted models change over time.
+**What the numbers mean.** All measurements come from small test sets that I wrote myself: 20 questions, 12 invented use cases and 38 statements written for the support check. They show how the approach behaves on those cases, not how any model or product performs in general. Results can differ with other cases, prompts, settings, model versions or hardware, and hosted models change over time.
 
 **Cloud models.** Azure OpenAI and NVIDIA's hosted models were used only with invented descriptions, under each provider's own terms; NVIDIA's free tier is for prototyping and testing. Do not send personal, confidential or customer data to a cloud model through this tool.
 

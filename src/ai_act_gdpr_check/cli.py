@@ -1,4 +1,4 @@
-"""Command line: aicheck fetch | parse | index | search | eval | ask | assess | assess-eval | serve."""
+"""Command line: aicheck fetch | parse | index | search | eval | ask | assess | assess-eval | support-eval | serve."""
 
 from __future__ import annotations
 
@@ -229,14 +229,25 @@ def cmd_ask(settings: Settings, key: str, strategy: str, question: str, k: int) 
     retrieval_s = time.perf_counter() - t0
     print(f"Retrieved {len(hits)} sources in {retrieval_s:.1f} s; asking {chat.name}"
           f"{' (on a laptop CPU this can take a minute or two)' if not chat.name.startswith(('azure:', 'nvidia:')) else ''}...\n")
-    ans = ask_with(question, hits, chat)
-    record(operation="answer_check", model=chat.name, refused=ans.refused, citations_ok=ans.citations_ok)
+    from .faithfulness import make_scorer
+
+    try:
+        scorer = make_scorer(settings.support_scorer, make_reranker)
+    except Exception as exc:  # a reranker that cannot be loaded: figures are still checked
+        print(f"(support scores off: {settings.support_scorer} not available, {exc.__class__.__name__})\n")
+        scorer = None
+    ans = ask_with(question, hits, chat, scorer)
+    record(operation="answer_check", model=chat.name, refused=ans.refused, citations_ok=ans.citations_ok,
+           support_flagged=ans.support_flagged)
     print(ans.text + "\n")
     if ans.refused:
         print("Refused: the sources do not answer the question.")
     elif ans.citations_ok:
-        print("Citation check passed: the answer cites only sources it was given. "
-              "Whether each source supports the statement is for the reviewer to check.")
+        from .faithfulness import summary
+
+        print("Citation check passed: the answer cites only sources it was given.")
+        print(summary(ans.support))
+        print("A flag asks the reviewer to look; no flag does not prove that a statement is right.")
     else:
         print(f"CITATION CHECK FAILED (cited {ans.cited or 'nothing'}, invalid {ans.invalid or 'none'}). "
               f"Do not rely on this answer.")
@@ -413,6 +424,69 @@ def cmd_assess_eval(settings: Settings) -> int:
     return 0
 
 
+def cmd_support_eval(scorers: list[str]) -> int:
+    """Measure the support check (faithfulness.py) on eval/faithfulness_cases.json; needs `aicheck parse` only."""
+    from .faithfulness import KINDS, THRESHOLDS, evaluate, make_scorer, rescore, tally
+
+    chunks = {}
+    for path in sorted((data_dir() / "processed").glob("*.jsonl")):
+        for line in path.read_text(encoding="utf-8").splitlines():
+            if line.strip():
+                c = json.loads(line)
+                chunks[c["id"]] = c
+    if not chunks:
+        print(f"No parsed texts in {data_dir() / 'processed'}. Run: aicheck fetch && aicheck parse", file=sys.stderr)
+        return 1
+    cases = json.loads(Path("eval/faithfulness_cases.json").read_text(encoding="utf-8"))["cases"]
+    labels = {k: v for k, v in (("supported", "false alarms on correct statements"),
+                                ("changed_figure", "changed figures caught"),
+                                ("wrong_source", "wrong source numbers caught"),
+                                ("unsupported_claim", "claims the source does not make caught"))}
+    counts = ", ".join(f"{sum(c['kind'] == k for c in cases)} {k}" for k in KINDS)
+    print(f"{len(cases)} statements ({counts})\n")
+    results = {}
+    for key in ["off", *scorers]:
+        try:
+            scorer = make_scorer(key, make_reranker)
+        except Exception as exc:
+            print(f"{key}: not available ({exc.__class__.__name__}: {exc})\n", file=sys.stderr)
+            continue
+        t0 = time.perf_counter()
+        rows = evaluate(cases, chunks, scorer)
+        seconds = (time.perf_counter() - t0) / len(cases)
+        name = "figures only" if key == "off" else f"figures + {key} {THRESHOLDS.get(key, (0.0, 2.0))}"
+        print(f"{name}: {seconds:.3f} s per statement")
+        for kind, (hit, n) in tally(rows).items():
+            print(f"  {labels[kind]}: {hit} of {n}")
+        sweep = []
+        if scorer is not None:
+            scores = [s for r in rows for s in r["scores"]]
+            lo, hi = min(scores), max(scores)
+            mins = [round(lo + (hi - lo) * i / 8, 2) for i in range(9)]
+            spread = hi - lo
+            margins = [round(spread * f, 2) for f in (0.05, 0.1, 0.2, 0.3)]
+            print("  other thresholds (min support, margin): false alarms | caught of "
+                  f"{sum(r['label'] == 'unsupported' for r in rows)}")
+            for m in mins:
+                for g in margins:
+                    t = tally(rows, rescore(rows, m, g))
+                    caught = sum(t[k][0] for k in KINDS if k != "supported")
+                    sweep.append({"min_support": m, "margin": g, "false_alarms": t["supported"][0], "caught": caught})
+            best = sorted(sweep, key=lambda x: (x["false_alarms"], -x["caught"]))[:5]
+            for b in best:
+                print(f"    ({b['min_support']}, {b['margin']}): {b['false_alarms']} | {b['caught']}")
+        print()
+        results[key] = {"seconds_per_statement": round(seconds, 4), "tally": tally(rows), "rows": rows,
+                        "sweep": sweep}
+    out = Path("out") / "eval"
+    out.mkdir(parents=True, exist_ok=True)
+    path = out / f"{datetime.now().strftime('%Y-%m-%d_%H%M')}_support.json"
+    path.write_text(json.dumps(results, indent=2))
+    print("Thresholds chosen on these same statements fit them better than they will fit new answers.")
+    print(f"details: {path}")
+    return 0
+
+
 def main(argv: list[str] | None = None) -> int:
     load_dotenv()
     ap = argparse.ArgumentParser(prog="aicheck", description=__doc__)
@@ -433,6 +507,8 @@ def main(argv: list[str] | None = None) -> int:
     p = sub.add_parser("assess", help="check an AI use case step by step (agent with questions and review)")
     p.add_argument("description", help="the use case in a few sentences; invented or anonymised")
     sub.add_parser("assess-eval", help="measure the agent on eval/use_cases.json")
+    p = sub.add_parser("support-eval", help="measure the support check on eval/faithfulness_cases.json")
+    p.add_argument("--scorer", default="coverage,minilm-l6", help="coverage and/or reranker keys, comma-separated")
     p = sub.add_parser("metrics", help="summarise the recorded model calls (AICHECK_METRICS_FILE)")
     p.add_argument("--file", default=None)
     p = sub.add_parser("serve", help="run the HTTP API (FastAPI)")
@@ -451,6 +527,8 @@ def main(argv: list[str] | None = None) -> int:
     setup_telemetry()
     if args.cmd == "metrics":
         return cmd_metrics(args.file or os.environ.get("AICHECK_METRICS_FILE"))
+    if args.cmd == "support-eval":
+        return cmd_support_eval(args.scorer.split(","))
     if args.cmd in ("fetch", "parse"):
         keys = list(SOURCES) if args.law == "all" else [args.law]
         return cmd_fetch(keys) if args.cmd == "fetch" else cmd_parse(keys)

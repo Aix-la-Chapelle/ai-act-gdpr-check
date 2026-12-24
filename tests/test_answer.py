@@ -100,3 +100,13 @@ def test_only_an_exact_refusal_counts_as_refusal(reply):
 @pytest.mark.parametrize("reply", ["NO SOURCE FOUND", " NO SOURCE FOUND.\n"])
 def test_exact_refusal_variants(reply):
     assert ask("q", HITS, "http://127.0.0.1:11434", "m", ollama(reply)).refused
+
+
+def test_every_sentence_is_checked_against_its_source():
+    good = ask("How fast?", HITS, "http://127.0.0.1:11434", "llama3.2:3b", ollama("Within 72 hours [1]."))
+    assert good.support[0].verdict == "supported" and good.support_flagged == 0
+    bad = ask("How fast?", HITS, "http://127.0.0.1:11434", "llama3.2:3b", ollama("Within 48 hours [1]."))
+    assert bad.citations_ok and bad.support_flagged == 1  # cites a real source, but the figure is not in it
+    assert bad.support[0].missing_figures == ["48"]
+    refused = ask("How fast?", HITS, "http://127.0.0.1:11434", "llama3.2:3b", ollama(REFUSAL))
+    assert refused.support == []

@@ -29,7 +29,14 @@ class Service:
         from .telemetry import TracedChat, record
 
         chat = TracedChat(OllamaChat(self.settings.ollama_url, self.settings.ollama_model, self.http), "answer")
-        ans = ask_with(question, hits, chat)
+        from .faithfulness import CoverageScorer
+
+        reranker = getattr(self.retriever, "reranker", None)
+        scorer = {"off": None, "coverage": CoverageScorer()}.get(self.settings.support_scorer, None)
+        if self.settings.support_scorer not in ("off", "coverage") and reranker is not None \
+                and reranker.key == self.settings.support_scorer:
+            scorer = reranker  # reuse the loaded model; the API loads no second one
+        ans = ask_with(question, hits, chat, scorer=scorer)
         record(operation="answer_check", model=chat.name, refused=ans.refused, citations_ok=ans.citations_ok)
         return ans
 

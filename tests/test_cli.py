@@ -177,3 +177,39 @@ def test_service_hint_names_the_cloud_model_not_ollama(monkeypatch):
     assert "NVIDIA" in hint and "Ollama" not in hint and "in time" in hint
     monkeypatch.setenv("AICHECK_LLM", "ollama")
     assert "Ollama" in service_hint(httpx.ConnectError("refused"))
+
+
+def test_support_eval_reports_catches_and_false_alarms(tmp_path, monkeypatch, capsys):
+    import json as _json
+
+    monkeypatch.chdir(tmp_path)
+    (tmp_path / "data" / "processed").mkdir(parents=True)
+    (tmp_path / "eval").mkdir()
+    chunks = [{"id": "a:art1", "citation": "Act, Article 1", "title": "Logs",
+               "text": "Deployers shall keep logs for at least six months."},
+              {"id": "a:art2", "citation": "Act, Article 2", "title": "Fines",
+               "text": "Fines of up to EUR 35 000 000 apply."}]
+    (tmp_path / "data" / "processed" / "a.jsonl").write_text("\n".join(_json.dumps(c) for c in chunks))
+    cases = [{"id": "s", "kind": "supported", "label": "supported", "sources": ["a:art1", "a:art2"],
+              "answer": "Deployers keep logs for at least six months [1]."},
+             {"id": "f", "kind": "changed_figure", "label": "unsupported", "sources": ["a:art1", "a:art2"],
+              "answer": "Fines of up to EUR 30 million apply [2]."},
+             {"id": "w", "kind": "wrong_source", "label": "unsupported", "sources": ["a:art1", "a:art2"],
+              "answer": "Deployers keep logs [2]."}]
+    (tmp_path / "eval" / "faithfulness_cases.json").write_text(_json.dumps({"cases": cases}))
+    assert cli.main(["support-eval", "--scorer", "coverage"]) == 0
+    out = capsys.readouterr().out
+    assert "figures only" in out and "changed figures caught: 1 of 1" in out
+    assert "false alarms on correct statements: 0 of 1" in out and "wrong source numbers caught: 1 of 1" in out
+    assert list((tmp_path / "out" / "eval").glob("*_support.json"))
+
+
+def test_the_support_cases_are_well_formed():
+    import json as _json
+    from pathlib import Path as _Path
+
+    cases = _json.loads((_Path(__file__).parents[1] / "eval" / "faithfulness_cases.json").read_text())["cases"]
+    assert len({c["id"] for c in cases}) == len(cases) == 38
+    for c in cases:
+        assert c["label"] == ("supported" if c["kind"] == "supported" else "unsupported")
+        assert len(c["sources"]) == 4 and all(s.startswith("ai_act:") for s in c["sources"])
