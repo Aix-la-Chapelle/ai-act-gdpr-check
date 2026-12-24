@@ -187,7 +187,9 @@ def model_label(settings: Settings) -> str:
     if choice == "azure":
         return f"azure:{os.environ.get('AZURE_OPENAI_DEPLOYMENT', '?')}"
     if choice == "nvidia":
-        return f"nvidia:{os.environ.get('NVIDIA_MODEL', '?')}"
+        thinking = os.environ.get("NVIDIA_THINKING", "").strip().lower()
+        suffix = {"on": "+thinking", "off": "+no-thinking"}.get(thinking, "")
+        return f"nvidia:{os.environ.get('NVIDIA_MODEL', '?')}{suffix}"
     return settings.ollama_model
 
 
@@ -405,7 +407,7 @@ def cmd_assess_eval(settings: Settings) -> int:
               f"Reading one description: {sum(r['extract_seconds'] for r in rows) / len(rows):.1f} s.")
     out = Path("out") / "eval"
     out.mkdir(parents=True, exist_ok=True)
-    path = out / f"{datetime.now().strftime('%Y-%m-%d_%H%M')}_assess_{model_label(settings).replace(':', '-').replace('/', '-')}.json"
+    path = out / f"{datetime.now().strftime('%Y-%m-%d_%H%M')}_assess_{model_label(settings).replace(':', '-').replace('/', '-').replace('+', '-')}.json"
     path.write_text(json.dumps({"model": model_label(settings), "rules": rules, **results}, indent=2))
     print(f"details: {path}")
     return 0

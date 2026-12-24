@@ -220,3 +220,30 @@ def test_make_chat_nvidia_needs_model_and_private_key_file(tmp_path, monkeypatch
     key.chmod(0o600)
     chat = make_chat(None)
     assert isinstance(chat, NvidiaChat) and chat.name == "nvidia:nvidia/example-model"
+
+
+def test_nvidia_thinking_switch(tmp_path, monkeypatch):
+    seen = []
+
+    def handler(req):
+        seen.append(json.loads(req.content))
+        return azure_reply("{}")
+
+    client = httpx.Client(transport=httpx.MockTransport(handler))
+    NvidiaChat("nvidia/m", KEY, client=client).chat("s", "u")
+    NvidiaChat("nvidia/m", KEY, client=client, thinking=False).chat("s", "u")
+    assert "chat_template_kwargs" not in seen[0]
+    assert seen[1]["chat_template_kwargs"] == {"enable_thinking": False}
+    assert NvidiaChat("nvidia/m", KEY, thinking=False).name == "nvidia:nvidia/m+no-thinking"
+
+    key = tmp_path / "k"
+    key.write_text(KEY)
+    key.chmod(0o600)
+    monkeypatch.setenv("AICHECK_LLM", "nvidia")
+    monkeypatch.setenv("NVIDIA_MODEL", "nvidia/m")
+    monkeypatch.setenv("NVIDIA_API_KEY_FILE", str(key))
+    monkeypatch.setenv("NVIDIA_THINKING", "off")
+    assert make_chat(None).thinking is False
+    monkeypatch.setenv("NVIDIA_THINKING", "maybe")
+    with pytest.raises(ConfigError, match="NVIDIA_THINKING"):
+        make_chat(None)

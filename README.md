@@ -16,9 +16,9 @@ Checks an AI idea against the **EU AI Act** and the **GDPR**, shows the exact ar
 | Can a small AI model judge the risk on its own? | No. A small model (3B) running on a laptop, without any checks, got 5 of 10 risk classes right. |
 | What fixed it? | Code that checks every quote against the case description, cross-checks with search, and one targeted question to a human reviewer: **10 of 10** correct, with fewer questions to the reviewer than checking every fact by hand. |
 | And a stronger cloud model? | `gpt-4.1-mini` on Azure OpenAI (EU region): 10 of 10, asking the reviewer 2.7 questions per case on average and taking about 1 second to read a case description. The whole test cost about 2 cents. |
-| And a reasoning model hosted by NVIDIA? | Nemotron 3.5 Super: also 10 of 10 with no corrections. As a large reasoning model it was careful on this small form: it left most facts to the reviewer (10.5 questions per case) and needed close to a minute per description. A question of picking the right model for the task. |
+| And NVIDIA's hosted models? | Nemotron with reasoning on: 10 of 10, but close to a minute or more per description. Lightning with reasoning off: 2.5 s per description; it got one case wrong on its own, and the grounded form's code checks brought it back to **10 of 10** at 16 s. |
 | Can I train and ship my own model too? | Yes: a PyTorch classifier, tracked in MLflow and exported to ONNX, finds the right chapter of the law 47% of the time (against 19% by guessing), with identical answers after export (see [A small PyTorch model](#a-small-pytorch-model-mlflow-and-onnx)). |
-| Is it private and secure? | Runs locally by default, no telemetry, no secrets in the repo, non-root container, 128 automated tests without network access, CI on every push. |
+| Is it private and secure? | Runs locally by default, no telemetry, no secrets in the repo, non-root container, 129 automated tests without network access, CI on every push. |
 
 ## Why I built this
 
@@ -44,7 +44,7 @@ This project is my answer to that problem, built the way I would build it for pr
 - An agent (LangGraph) that checks an AI use case step by step: prohibited practices, the high-risk list, the exception and its profiling rule, transparency, GDPR. It ends with a cited draft report that a reviewer approves or rejects.
 - The same answers and agent on **Azure OpenAI** as an opt-in alternative to the local model (`AICHECK_LLM=azure`), measured on the same tests.
 - **Telemetry without content:** every model call can be recorded with model, duration, tokens and outcome, never the question or answer, and sent as OpenTelemetry spans (for example to Azure Monitor).
-- **Three model backends, one benchmark:** the local model, Azure OpenAI and NVIDIA's hosted models are interchangeable behind one interface and measured on the same 10 cases (see [The agent on an NVIDIA reasoning model](#the-agent-on-an-nvidia-reasoning-model)).
+- **Three model backends, one benchmark:** the local model, Azure OpenAI and NVIDIA's hosted models are interchangeable behind one interface and measured on the same 10 cases (see [The agent on NVIDIA's hosted models](#the-agent-on-nvidias-hosted-models)).
 - **A side experiment with the full model lifecycle:** a small PyTorch classifier that tells which chapter of either law a passage comes from, trained on the CPU, tracked and registered with MLflow, and exported to ONNX (see [A small PyTorch model](#a-small-pytorch-model-mlflow-and-onnx)).
 
 **Next:** the amended AI Act text, the agent in the API, and a C# client (Semantic Kernel). See [What's next](#whats-next).
@@ -59,7 +59,7 @@ This project is my answer to that problem, built the way I would build it for pr
 - **A small model cannot even be trusted to fill in a form.** Told to answer "unknown" when the description does not say, it still filled in 19 facts wrongly across 10 cases. A wrong fact is worse than an empty one: it skips the question that would have caught it. Having a person confirm every fact fixed the result but cost 11 questions and 17 corrections per run. Requiring evidence quotes checked by code fixed most of it instead, and one targeted question closed the rest (see [The agent](#the-agent)).
 - **Checking that a quote exists is not checking that it supports the answer.** The last miss came from real quotes about the wrong thing. The fix was not more checking everywhere, but a person on the one kind of answer that decides a result alone.
 - **How much checking a model needs depends on the model, so measure it per model.** The small local model needed grounding and a targeted human check to reach 10 of 10. `gpt-4.1-mini` on Azure reached 10 of 10 with the plain form and only 2.7 questions per case; grounding then added questions (5.5 per case) without adding accuracy on these cases. The design stays the same either way: the rules decide, the decisive answers go to a person, and the evaluation shows how much checking each model needs.
-- **Match the model to the task, and measure the work it saves.** NVIDIA's large reasoning model got every case right and never needed a correction, but on this small form it left most facts to the reviewer and took close to a minute per description. Accuracy alone does not show that; questions per case and time per case do.
+- **Turn off what the task does not need, and let code catch the rest.** NVIDIA's Lightning model with reasoning on was right every time but took 98 s per description; with reasoning off it took 2.5 s and made one wrong call, which the grounded form's quote checks caught. Measure accuracy, questions and time together; any one alone misleads.
 - **A fair split matters more than the model.** Paragraphs of one article sound alike, so the chapter classifier is tested on articles it never saw in training, not on random paragraphs. Its mistakes are understandable ones: GDPR Chapter VII (cooperation) taken for Chapter VI (supervisory authorities), both about the same authorities.
 - **A tool about current law has to say which version of the law it uses.** The AI Act was amended in 2026 by Regulation (EU) 2026/1744 (the Digital Omnibus on AI). The texts here are the 2024 publication, so every report states its text basis, and loading the amended text is next.
 
@@ -195,6 +195,8 @@ NVIDIA_API_KEY_FILE=~/.secrets/nvidia_api_key
 
 ```bash
 AICHECK_LLM=nvidia AICHECK_METRICS_FILE=out/metrics.jsonl aicheck assess-eval
+# reasoning models: compare with their reasoning phase switched off
+AICHECK_LLM=nvidia NVIDIA_THINKING=off AICHECK_METRICS_FILE=out/metrics.jsonl aicheck assess-eval
 ```
 
 NVIDIA does not state where hosted requests are processed, so send only invented descriptions, such as the test cases.
@@ -296,19 +298,22 @@ Both corrections were the same kind as the local model's last miss: a "yes" to a
 
 So with a stronger model, the grounded form mainly costs questions and time here. It still records the quote behind every fact, which a reviewer can use, but on these 10 cases the plain form plus the targeted check on decisive answers was enough.
 
-### The agent on an NVIDIA reasoning model
+### The agent on NVIDIA's hosted models
 
-The same 10 cases on `nvidia/nemotron-3.5-super-vl-120b-a12b`, a reasoning model hosted on NVIDIA's free prototyping tier (`AICHECK_LLM=nvidia`):
+The same 10 cases on two Nemotron models from NVIDIA's free prototyping tier (`AICHECK_LLM=nvidia`): the large `nemotron-3.5-super-vl-120b-a12b` and the small, fast `nemotron-3.5-lightning-30b-a3b`, the second with its reasoning phase on (its default) and off (`NVIDIA_THINKING=off`).
 
-| Mode | Right | Questions per case | Wrong facts used without asking | Corrections by the person | Reading one description |
+| Model | Mode | Right | Questions per case | Wrong facts used without asking | Reading one description |
 |---|---|---|---|---|---|
-| Plain form, trusted | 10 of 10 | 10.5 | 1 (none changed a result) | 0 | 52.7 s |
-| Grounded form, trusted | 10 of 10 | 10.9 | 0 | 0 | 58.0 s |
-| Grounded form, every fact confirmed | 10 of 10 | 11.1 | 0 | 0 | 58.0 s |
+| Super (reasoning) | Plain form, trusted | 10 of 10 | 10.5 | 1 | 52.7 s |
+| Super (reasoning) | Grounded form, trusted | 10 of 10 | 10.9 | 0 | 58.0 s |
+| Lightning, reasoning on | Plain form, trusted | 10 of 10 | 10.2 | 2 | 98.5 s |
+| Lightning, reasoning off | Plain form, trusted | 9 of 10 | 8.9 | 3 | **2.5 s** |
+| Lightning, reasoning off | Grounded form, trusted | **10 of 10** | 9.9 | 1 | 16.2 s |
+| Lightning, reasoning off | Grounded form, every fact confirmed | 10 of 10 | 11.1 | 0 | 16.2 s |
 
-Every risk class was right and the person never had to correct a fact. But the model answered "unknown" to almost everything it was not sure of, so the agent asked the reviewer about 10.5 of the 11 possible questions per case, almost as many as checking every fact by hand. It also wrote about 2,000 tokens of reasoning per description and needed close to a minute for each, about 40 times as long as `gpt-4.1-mini` on Azure.
+With reasoning on, both models were right every time but slow: close to a minute or more per description and thousands of reasoning tokens. Lightning's grounded run with reasoning on did not finish; the connection closed after almost six minutes on one description. With reasoning off, Lightning read a description in 2.5 seconds, about 40 times faster, but filled in three facts wrongly; one of them (the narrow-task exception of Article 6(3)) changed the result of c10. The grounded form, which asks for a quote behind every fact, caught it and brought the model back to 10 of 10 at 16 seconds per description.
 
-That is a question of fit, not of quality. Nemotron 3.5 Super is a large reasoning model built for agents, coding and multimodal work, and here it filled in an eleven-field form: it was fully correct, and when unsure it said so, which is the safe behaviour for compliance work. But for this bounded task a small, fast model with code checks and one targeted question saved the reviewer more work. The prompts were written for other models and reasoning stayed switched on, so a tuned setup may do better. NVIDIA offers a model built for exactly this kind of bounded decision, Nemotron 3.5 Decision, which is the next thing to measure.
+So the same pattern as with the local model holds: a fast model plus code checks did what slow reasoning did, at a fraction of the time. All NVIDIA models stayed cautious and left most facts to the reviewer (about 9 to 11 questions per case, against 2.7 for `gpt-4.1-mini`), which is safe for compliance work but saves less reviewer time. The prompts were written for other models; NVIDIA's Nemotron 3.5 Decision, built for exactly these bounded decisions, is the next thing to measure once its hosted endpoint is available again.
 
 ### Pilot KPIs
 

@@ -11,7 +11,8 @@ Azure OpenAI is opt-in and kept safe by default:
 - use only invented or anonymised descriptions with a cloud model, and a deployment in an EU region.
 
 NVIDIA's hosted models (build.nvidia.com) follow the same rules: opt-in, fixed https endpoint, key from a
-chmod 600 file (NVIDIA_API_KEY_FILE), model named in NVIDIA_MODEL. The free tier is for prototyping and
+chmod 600 file (NVIDIA_API_KEY_FILE), model named in NVIDIA_MODEL; NVIDIA_THINKING=off asks a
+reasoning model to answer without its reasoning phase. The free tier is for prototyping and
 testing; NVIDIA does not say where requests are processed, so send only invented descriptions.
 """
 
@@ -113,10 +114,13 @@ class NvidiaChat:
     endpoint: str = NVIDIA_ENDPOINT
     # reasoning models can think for minutes before answering
     client: httpx.Client = field(default_factory=lambda: httpx.Client(timeout=600))
+    # None: the model's default; False: ask the model to answer without its reasoning phase
+    thinking: bool | None = None
 
     @property
     def name(self) -> str:
-        return f"nvidia:{self.model}"
+        return f"nvidia:{self.model}" + ("" if self.thinking is None else
+                                         "+thinking" if self.thinking else "+no-thinking")
 
     def _post(self, body: dict) -> httpx.Response:
         return self.client.post(f"{self.endpoint}/chat/completions", json=body,
@@ -125,6 +129,8 @@ class NvidiaChat:
     def chat(self, system: str, user: str, schema: dict | None = None) -> Reply:
         body: dict = {"model": self.model, "temperature": 0, "stream": False,
                       "messages": [{"role": "system", "content": system}, {"role": "user", "content": user}]}
+        if self.thinking is not None:
+            body["chat_template_kwargs"] = {"enable_thinking": self.thinking}
         if schema is not None:
             body["response_format"] = {"type": "json_schema",
                                        "json_schema": {"name": "form", "schema": schema, "strict": False}}
@@ -184,6 +190,9 @@ def make_chat(settings, client: httpx.Client | None = None) -> ChatModel:
         model = e("NVIDIA_MODEL", "").strip()
         if not model:
             raise ConfigError("NVIDIA_MODEL is not set (the model name from build.nvidia.com, e.g. nvidia/...)")
+        thinking = {"": None, "on": True, "off": False}.get(e("NVIDIA_THINKING", "").strip().lower(), "bad")
+        if thinking == "bad":
+            raise ConfigError("NVIDIA_THINKING must be 'on', 'off' or empty (the model's default)")
         return NvidiaChat(model, read_key_file(e("NVIDIA_API_KEY_FILE"), "NVIDIA_API_KEY_FILE"),
-                          client=client or httpx.Client(timeout=600))
+                          client=client or httpx.Client(timeout=600), thinking=thinking)
     raise ConfigError(f"AICHECK_LLM must be 'ollama', 'azure' or 'nvidia'; got {choice!r}")
